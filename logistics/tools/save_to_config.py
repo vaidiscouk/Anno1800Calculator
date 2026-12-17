@@ -214,7 +214,7 @@ def build_config(islands, flow_list, base):
         used.add(name)
         isl["final_name"] = name
         island_names.append(name)
-        data = {"session": str(isl["session"])}
+        data = {"session": isl["session"]}   # must be a number: the calculator looks the region up by numeric GUID
         tiers = Counter()
         for g, n in isl["buildings"].items():
             data[f"{g}.existingBuildings"] = str(n)
