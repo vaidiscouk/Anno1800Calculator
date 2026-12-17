@@ -79,6 +79,9 @@
             e.production += (u(f.inputAmountByExistingBuildings) || 0) + (u(f.extraGoodProductionAmount) || 0);
             for (const d of u(f.demands) || []) {
                 if (d.consumer) {               // input of another factory: count what its existing buildings use
+                    // optional inputs (e.g. Fertiliser / Fuel when the module or item is off) exist
+                    // as demands with amount 0: skip them, as the calculator does
+                    if (!((u(d.amount) || 0) > 1e-6)) continue;
                     e.demand += (u(d.consumer.inputAmountByExistingBuildings) || 0) * (d.factor || 1);
                 } else {
                     e.demand += u(d.amount) || 0;   // residents, public buildings, other needs
