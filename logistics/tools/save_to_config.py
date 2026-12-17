@@ -34,6 +34,7 @@ for f in PARAMS["factories"]:
     for o in f.get("outputs", []):
         PRODUCT_FACTORIES[o["Product"]].append(f)
 SESSIONS = {s["guid"]: s for s in PARAMS["sessions"]}
+PRODUCTS = {p["guid"]: p["locaText"]["english"] for p in PARAMS["products"]}
 PREFIX = {180023: "OW", 180025: "NW", 110934: "CT", 180045: "AR", 112132: "EN"}
 ALL_ISLANDS = "All Islands"
 
@@ -45,10 +46,20 @@ def u16(v): return struct.unpack("<H", v[:2])[0]
 def read_save(src):
     root = parse_filedb(zlib.decompress(dict(rda_list(open(src, "rb").read()))["data.a7s"]))
     mg = root.first("MetaGameManager")
-    names = {}
+    names, route_defs = {}, {}
     for t in mg.first("SessionTradeRouteManager").first("RouteMap").children:
         if t.name == "t1" and t.first("Owner").first("id").value == b"\0\0":
-            names[i32(t.first("ID").value)] = t.first("Name").value.decode("utf-16-le")
+            rid = i32(t.first("ID").value)
+            names[rid] = t.first("Name").value.decode("utf-16-le")
+            stops, slots_used = [], 0
+            for st in t.first("Stations").children:
+                if st.name != "t1":
+                    continue
+                stops.append(u16(st.first("AreaID").value))
+                gi = st.first("GoodInfos")
+                slots_used = max(slots_used, sum(1 for g in (gi.children if gi else []) if g.first("IsLoading") is None))
+            route_defs[rid] = {"stops": stops, "slots_used": slots_used}
+    ships = []
 
     islands = {}                                   # area id -> dict
     for _, t in pairs(mg.first("GameSessions")):
@@ -83,6 +94,8 @@ def read_save(src):
             islands[aid] = isl
         for am in gsm.first("AreaManagers").children:
             m = re.match(r"AreaManager_(\d+)", am.name)
+            if m:
+                ships.extend(read_ships(am, sguid))
             if not m or int(m.group(1)) not in islands:
                 continue
             isl = islands[int(m.group(1))]
@@ -98,7 +111,71 @@ def read_save(src):
                 if g in FACTORY_GUIDS and f7 is not None and f7.first("CurrentProductivity") is not None:
                     isl["prod_sum"][g] += f32(f7.first("CurrentProductivity").value)
                     isl["prod_n"][g] += 1
-    return islands, names
+    return islands, names, route_defs, ships
+
+# Ship types by save GUID. Slot counts come from the save; tonnes per slot follow the
+# "[Gameplay] Ship Capacity" mod in your mods folder (vanilla is 50 t per slot).
+SHIP_TYPES = {
+    100438: ("Schooner", "sail", 50), 100441: ("Clipper", "sail", 75),
+    1010062: ("Cargo Ship", "steam", 100), 118718: ("Great Eastern?", "steam", 100),
+    132404: ("World-Class Reefer?", "steam", 100), 100853: ("Oil Tanker", "steam", 500),
+    100442: ("Warship (3 slots)", "sail", 75), 1060: ("Zephyr?", "air", 100),
+    1059: ("Pegasus?", "air", 100), 1654: ("Harpy?", "air", 100), 1655: ("Manticore?", "air", 100),
+}
+
+def read_ships(am, sguid):
+    out = []
+    aom = am.first("AreaObjectManager")
+    objs = aom and aom.first("GameObject") and aom.first("GameObject").first("objects")
+    for o in (objs.children if objs else []):
+        if o.name != "t1" or o.first("guid") is None:
+            continue
+        if o.first("Walking") is None and o.first("PropertyTradeRouteVehicle") is None:
+            continue                                  # not a vehicle
+        pid = o.first("ParticipantID")
+        if pid is None or (pid.first("id") is not None and pid.first("id").value != b"\0\0"):
+            continue
+        ic = o.first("ItemContainer")
+        sl = ic and ic.first("SlotContainer") and ic.first("SlotContainer").first("SlotList")
+        if sl is None:
+            continue
+        g = i32(o.first("guid").value)
+        slots = len([c for c in sl.children if c.name == "t1"])
+        typ, prop, per = SHIP_TYPES.get(g, (f"Unknown ({g})", "?", None))
+        nm = o.first("Nameable") and o.first("Nameable").first("VehicleName")
+        ptv = o.first("PropertyTradeRouteVehicle")
+        rid = ptv.first("TradeRouteID") if ptv is not None else None
+        out.append({"name": nm.value.decode("utf-16-le") if nm else "", "guid": g, "type": typ,
+                    "propulsion": prop, "slots": slots, "t_per_slot": per,
+                    "capacity": per * slots if per else None, "session": sguid,
+                    "route": i32(rid.value) if rid is not None else None})
+    return out
+
+def logistics_data(islands, names, route_defs, ships, flow_list):
+    def iname(aid):
+        return islands[aid].get("final_name") or islands[aid]["name"] if aid in islands else f"island {aid}"
+    # round trip = shortest average gap between visits at any stop of the route
+    gaps = defaultdict(list)
+    for aid, isl in islands.items():
+        times = defaultdict(set)
+        for rid, tm, g, amt in isl["visits"]:
+            times[rid].add(tm)
+        for rid, ts in times.items():
+            ts = sorted(ts)
+            if len(ts) >= 4:
+                gaps[rid].append((ts[-1] - ts[0]) / 60000 / (len(ts) - 1))
+    goods = PRODUCTS
+    routes = []
+    for rid, d in route_defs.items():
+        legs = [f for f in flow_list if f["rid"] == rid]
+        routes.append({"id": rid, "name": names[rid], "stops": [iname(a) for a in d["stops"]],
+                       "slots_used": d["slots_used"],
+                       "round_trip_min": round(min(gaps[rid]), 1) if gaps.get(rid) else None,
+                       "flows": [{"good": goods.get(f["good"], str(f["good"])), "guid": f["good"],
+                                  "from": iname(f["from"]), "to": iname(f["to"]),
+                                  "t_per_min": round(f["tpm"], 2)} for f in legs]})
+    return {"generated_from": "", "ships": ships, "routes": routes,
+            "sessions": {str(k): v["locaText"]["english"] for k, v in SESSIONS.items()}}
 
 def flows(islands, names):
     """Average t/min per (route, good) from unload events; source = where the same route loaded it."""
@@ -121,7 +198,7 @@ def flows(islands, names):
                 continue
             tpm = sum(amt for _, amt in ev[1:]) / mins
             if frm != to and tpm > 0.05:
-                out.append({"from": frm, "to": to, "good": g, "tpm": tpm, "route": names[rid]})
+                out.append({"from": frm, "to": to, "good": g, "tpm": tpm, "route": names[rid], "rid": rid})
     return out
 
 def build_config(islands, flow_list, base):
@@ -176,9 +253,13 @@ def build_config(islands, flow_list, base):
 if __name__ == "__main__":
     save, base_cfg, out = sys.argv[1], sys.argv[2], sys.argv[3]
     base = json.load(open(base_cfg, encoding="utf-8"))
-    islands, names = read_save(save)
+    islands, names, route_defs, ships = read_save(save)
     fl = flows(islands, names)
     cfg, routes = build_config(islands, fl, base)
+    lg = logistics_data(islands, names, route_defs, ships, fl)
+    lg["generated_from"] = os.path.basename(save)
+    cfg["logistics"] = json.dumps(lg)     # read by logistics/logistics.js (Ships tab)
+    print(f"{len(ships)} ships, {len(lg['routes'])} routes in the logistics data")
     json.dump(cfg, open(out, "w", encoding="utf-8"), indent=4)
     n = json.loads(cfg["islandNames"])
     print(f"{len(n)} islands, {len(routes)} trade-route flows -> {out}")

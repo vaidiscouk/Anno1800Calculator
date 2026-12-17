@@ -1,0 +1,259 @@
+/*
+ * Logistics add-on for Anno1800Calculator (fork: vaidiscouk/Anno1800Calculator).
+ * Loaded after dist/calculator.bundle.js. Reads the calculator's live data (window.view)
+ * and the "logistics" entry that tools/save_to_config.py puts in the import file.
+ *
+ *  - Region totals: production, local demand and balance per good, summed over every
+ *    island of a region, plus what trade routes bring in from / send to other regions.
+ *  - Ships: every route with its ship(s), capacity, round trip and load per trip, checked
+ *    against the destination's balance in the calculator; idle ships per region.
+ */
+(function () {
+    "use strict";
+
+    const u = x => (typeof x === "function" ? x() : x);       // read a knockout observable or a value
+    const fmt = (x, d = 1) => (x == null || !isFinite(x) ? "–" : (Math.round(x * 10 ** d) / 10 ** d).toLocaleString("en-GB"));
+    const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+    function ready() {
+        try {
+            const v = window.view;
+            return v && v.islands && u(v.islands).length && u(v.islands)[0].factories;
+        } catch (e) { return false; }
+    }
+
+    function islands() {
+        return u(window.view.islands).filter(i => !i.isAllIslands());
+    }
+
+    function regionName(island) {
+        return island.session ? u(island.session.name) : "No region";
+    }
+
+    function productName(f) {
+        return f.product ? u(f.product.name) : u(f.name);
+    }
+
+    // ---------- per island, per good ----------
+    // production   = what the existing buildings make (incl. item extra goods)
+    // demand       = residents + factories on the island (trade routes and contracts excluded)
+    // routeIn/Out  = trade route t/min, split into same-region and other-region
+    function goodsOf(island) {
+        const map = new Map();
+        for (const f of island.factories || []) {
+            if (!f.product || !f.tradeList) continue;
+            const g = f.product.guid;
+            let e = map.get(g);
+            if (!e) {
+                e = { guid: g, name: productName(f), icon: f.product.icon, production: 0, demand: 0,
+                      inSame: 0, outSame: 0, inOther: 0, outOther: 0 };
+                map.set(g, e);
+            }
+            e.production += (u(f.inputAmountByExistingBuildings) || 0) + (u(f.extraGoodProductionAmount) || 0);
+            const tradeIn = u(f.tradeList.inputAmount) || 0;
+            const contractIn = f.contractList ? (u(f.contractList.inputAmount) || 0) : 0;
+            e.demand += Math.max(0, (u(f.totalDemands) || 0) - tradeIn - contractIn);
+            for (const r of u(f.tradeList.routes) || []) {
+                const amt = u(r.amount) || 0;
+                const other = r.from.session !== r.to.session;
+                if (r.to === island) other ? e.inOther += amt : e.inSame += amt;
+                if (r.from === island) other ? e.outOther += amt : e.outSame += amt;
+            }
+        }
+        return map;
+    }
+
+    // ---------- region totals ----------
+    function regionTotals() {
+        const regions = new Map();
+        for (const isl of islands()) {
+            const rn = regionName(isl);
+            if (!regions.has(rn)) regions.set(rn, { name: rn, goods: new Map(), islands: [] });
+            const R = regions.get(rn);
+            R.islands.push(isl);
+            for (const [g, e] of goodsOf(isl)) {
+                let t = R.goods.get(g);
+                if (!t) {
+                    t = { guid: g, name: e.name, icon: e.icon, production: 0, demand: 0, inOther: 0, outOther: 0, perIsland: [] };
+                    R.goods.set(g, t);
+                }
+                t.production += e.production;
+                t.demand += e.demand;
+                t.inOther += e.inOther;
+                t.outOther += e.outOther;
+                if (e.production > 0.01 || e.demand > 0.01 || e.inSame || e.outSame || e.inOther || e.outOther)
+                    t.perIsland.push({ island: u(isl.name), ...e });
+            }
+        }
+        return regions;
+    }
+
+    function renderTotals() {
+        const regions = regionTotals();
+        const sel = $("#logistics-region-select");
+        const current = sel.val();
+        sel.empty();
+        for (const rn of regions.keys()) sel.append(`<option>${esc(rn)}</option>`);
+        if (current && regions.has(current)) sel.val(current);
+        const R = regions.get(sel.val());
+        const body = $("#logistics-totals-body");
+        if (!R) { body.html("<p>No islands loaded. Import a config made from your save first.</p>"); return; }
+        const showAll = $("#logistics-totals-all").prop("checked");
+        const rows = [...R.goods.values()]
+            .map(t => ({ ...t, balance: t.production - t.demand, net: t.production - t.demand + t.inOther - t.outOther }))
+            .filter(t => showAll || t.demand > 0.01 || t.inOther > 0.01)
+            .filter(t => t.production > 0.01 || t.demand > 0.01 || t.inOther > 0.01 || t.outOther > 0.01)
+            .sort((a, b) => a.net - b.net);
+        let html = `<p class="small text-muted">${R.islands.length} islands. t/min. <b>Balance</b> = production − demand inside the region.
+            <b>Net</b> adds what routes bring from other regions and takes off what they send out. Red = the region runs short. Click a row for its islands.</p>
+            <table class="table table-sm table-hover"><thead><tr><th>Good</th><th class="text-right">Production</th><th class="text-right">Demand</th>
+            <th class="text-right">Balance</th><th class="text-right">From other regions</th><th class="text-right">To other regions</th><th class="text-right">Net</th></tr></thead><tbody>`;
+        for (const t of rows) {
+            const cls = t.net < -0.05 ? "table-danger" : (t.balance < -0.05 ? "table-warning" : "");
+            html += `<tr class="${cls} logistics-good" data-guid="${t.guid}" style="cursor:pointer">
+                <td>${t.icon ? `<img src="${esc(t.icon)}" style="height:1.4em"> ` : ""}${esc(t.name)}</td>
+                <td class="text-right">${fmt(t.production)}</td><td class="text-right">${fmt(t.demand)}</td>
+                <td class="text-right">${fmt(t.balance)}</td><td class="text-right">${fmt(t.inOther)}</td>
+                <td class="text-right">${fmt(t.outOther)}</td><td class="text-right"><b>${fmt(t.net)}</b></td></tr>
+                <tr class="logistics-detail" data-guid="${t.guid}" style="display:none"><td colspan="7">
+                <table class="table table-sm mb-0"><thead><tr><th>Island</th><th class="text-right">Production</th><th class="text-right">Demand</th>
+                <th class="text-right">Balance</th><th class="text-right">Routes in</th><th class="text-right">Routes out</th></tr></thead><tbody>
+                ${t.perIsland.sort((a, b) => (a.production - a.demand) - (b.production - b.demand)).map(p => `<tr>
+                    <td>${esc(p.island)}</td><td class="text-right">${fmt(p.production)}</td><td class="text-right">${fmt(p.demand)}</td>
+                    <td class="text-right">${fmt(p.production - p.demand)}</td><td class="text-right">${fmt(p.inSame + p.inOther)}</td>
+                    <td class="text-right">${fmt(p.outSame + p.outOther)}</td></tr>`).join("")}
+                </tbody></table></td></tr>`;
+        }
+        html += "</tbody></table>";
+        body.html(html);
+        body.find(".logistics-good").on("click", function () {
+            body.find(`.logistics-detail[data-guid="${$(this).data("guid")}"]`).toggle();
+        });
+    }
+
+    // ---------- ships ----------
+    function logisticsData() {
+        try { return JSON.parse(localStorage.getItem("logistics") || "null"); } catch (e) { return null; }
+    }
+
+    // island balance for one good, routes included (what the island has left after everything)
+    function islandBalance(islandName, guid) {
+        const isl = islands().find(i => u(i.name) === islandName);
+        if (!isl) return null;
+        const e = goodsOf(isl).get(guid);
+        if (!e) return null;
+        return e.production - e.demand + e.inSame + e.inOther - e.outSame - e.outOther;
+    }
+
+    function suggestion(r) {
+        if (!r.ships.length) return ["danger", "No ship assigned"];
+        if (!r.flows.length) return ["secondary", "No deliveries logged yet"];
+        const short = r.flows.filter(f => f.destBalance != null && f.destBalance < -0.05);
+        if (r.load != null && r.load >= 0.9 && short.length)
+            return ["danger", `Full every trip and ${short.map(f => f.good).join(", ")} short at the destination: bigger ship, or a second one`];
+        if (r.load != null && r.load >= 0.9) return ["warning", "Running full: no room to grow"];
+        if (short.length)
+            return ["info", `${short.map(f => f.good).join(", ")} short at the destination but the ship has room: production at the source is the limit`];
+        if (r.load != null && r.load < 0.3 && r.capacity >= 300)
+            return ["info", "Under 30% loaded: a smaller ship would do, freeing this one"];
+        return ["success", "OK"];
+    }
+
+    function renderShips() {
+        const L = logisticsData();
+        const body = $("#logistics-ships-body");
+        if (!L) { body.html("<p>No ship data. Import a config made by save_to_config.py.</p>"); return; }
+        const regionOf = g => L.sessions[String(g)] || String(g);
+        const regions = [...new Set(L.ships.map(s => regionOf(s.session)))].sort();
+        const sel = $("#logistics-ships-region");
+        const current = sel.val();
+        sel.empty();
+        for (const rn of regions) sel.append(`<option>${esc(rn)}</option>`);
+        if (current && regions.includes(current)) sel.val(current);
+        const region = sel.val();
+
+        const routes = L.routes.map(r => {
+            const ships = L.ships.filter(s => s.route === r.id);
+            const capacity = ships.reduce((a, s) => a + (s.capacity || 0), 0);
+            const carried = r.flows.reduce((a, f) => a + f.t_per_min, 0);
+            const perTrip = r.round_trip_min ? carried * r.round_trip_min : null;
+            const flows = r.flows.map(f => ({ ...f, destBalance: islandBalance(f.to, f.guid) }));
+            const reg = ships.length ? regionOf(ships[0].session) : (r.stops[0] || "").split(" ")[0];
+            const x = { ...r, ships, capacity, carried, perTrip, load: perTrip != null && capacity ? perTrip / capacity : null, flows, region: reg };
+            x.sugg = suggestion(x);
+            return x;
+        }).filter(r => r.region === region || !r.ships.length);
+
+        const order = { danger: 0, warning: 1, info: 2, secondary: 3, success: 4 };
+        routes.sort((a, b) => order[a.sugg[0]] - order[b.sugg[0]] || (b.load || 0) - (a.load || 0));
+
+        let html = `<p class="small text-muted">From <b>${esc(L.generated_from)}</b>. <b>Round trip</b> = average minutes between the ship's visits.
+            <b>Load per trip</b> = tonnes carried per round trip ÷ ship capacity. <b>Destination</b> uses this calculator's balance, so editing islands updates it.
+            Ship types marked ? are inferred from slot counts.</p>
+            <table class="table table-sm"><thead><tr><th>Route</th><th>Ship</th><th class="text-right">Capacity</th>
+            <th class="text-right">Round trip</th><th class="text-right">Carried</th><th class="text-right">Load per trip</th><th>Goods → destination balance</th><th>Suggestion</th></tr></thead><tbody>`;
+        for (const r of routes) {
+            html += `<tr><td><b>${esc(r.name)}</b><br><span class="small">${r.stops.map(esc).join(" → ")}</span></td>
+                <td>${r.ships.map(s => `${esc(s.name)}<br><span class="small text-muted">${esc(s.type)}, ${s.slots} slots</span>`).join("<br>") || "–"}</td>
+                <td class="text-right">${r.capacity ? fmt(r.capacity, 0) + " t" : "–"}</td>
+                <td class="text-right">${r.round_trip_min != null ? fmt(r.round_trip_min) + " min" : "–"}</td>
+                <td class="text-right">${fmt(r.carried)} t/min</td>
+                <td class="text-right">${r.load != null ? fmt(100 * r.load, 0) + "%" : "–"}</td>
+                <td class="small">${r.flows.map(f => `${esc(f.good)} ${fmt(f.t_per_min)} → ${esc(f.to)}: <span class="${f.destBalance != null && f.destBalance < -0.05 ? "text-danger font-weight-bold" : ""}">${fmt(f.destBalance)}</span>`).join("<br>")}</td>
+                <td><span class="badge badge-${r.sugg[0]}" style="white-space:normal;text-align:left">${esc(r.sugg[1])}</span></td></tr>`;
+        }
+        html += "</tbody></table>";
+        const idle = L.ships.filter(s => s.route == null && regionOf(s.session) === region);
+        html += `<h6>Idle ships in ${esc(region)} (${idle.length})</h6>` + (idle.length
+            ? `<table class="table table-sm"><tbody>${idle.map(s => `<tr><td>${esc(s.name)}</td><td>${esc(s.type)}</td><td>${s.slots} slots</td><td class="text-right">${s.capacity ? fmt(s.capacity, 0) + " t" : "–"}</td></tr>`).join("")}</tbody></table>`
+            : "<p class='small'>None.</p>");
+        body.html(html);
+    }
+
+    // ---------- UI ----------
+    function modal(id, title, controls) {
+        return `<div id="${id}" class="modal fade" role="dialog" tabindex="-1" aria-hidden="true">
+          <div class="modal-dialog modal-xl" style="max-width:95vw"><div class="modal-content">
+            <div class="modal-header"><h4 class="modal-title">${title}</h4>
+              <div class="ml-auto mr-3 form-inline">${controls}</div>
+              <button type="button" class="close" data-dismiss="modal" aria-hidden="true">&times;</button></div>
+            <div class="modal-body" id="${id}-body-wrap"></div></div></div></div>`;
+    }
+
+    function install() {
+        $("body").append(modal("logistics-totals-dialog", "Region totals",
+            `<select id="logistics-region-select" class="custom-select custom-select-sm mr-2"></select>
+             <label class="small"><input type="checkbox" id="logistics-totals-all" class="mr-1">show goods with no demand</label>`));
+        $("#logistics-totals-dialog-body-wrap").attr("id", "logistics-totals-body");
+        $("body").append(modal("logistics-ships-dialog", "Ships and routes",
+            `<select id="logistics-ships-region" class="custom-select custom-select-sm"></select>`));
+        $("#logistics-ships-dialog-body-wrap").attr("id", "logistics-ships-body");
+
+        $("#logistics-totals-dialog").on("show.bs.modal", renderTotals);
+        $("#logistics-region-select, #logistics-totals-all").on("change", renderTotals);
+        $("#logistics-ships-dialog").on("show.bs.modal", renderShips);
+        $("#logistics-ships-region").on("change", renderShips);
+        window.logistics = { regionTotals, renderTotals, renderShips, goodsOf };
+        console.log("[logistics] add-on ready");
+    }
+
+    // Test hook: ?logistics-import=logistics/test/x.json loads a config from THIS site (relative path only),
+    // the same way Import config does, then reloads without the parameter.
+    const imp = new URLSearchParams(location.search).get("logistics-import");
+    if (imp && /^[\w\-\/]+\.json$/.test(imp) && !imp.includes("..")) {
+        fetch(imp).then(r => r.json()).then(cfg => {
+            localStorage.clear();
+            for (const k in cfg) localStorage.setItem(k, cfg[k]);
+            location.replace(location.pathname);
+        }).catch(e => console.error("[logistics] test import failed", e));
+        return;
+    }
+
+    let tries = 0;
+    const timer = setInterval(() => {
+        if (ready() || ++tries > 600) {
+            clearInterval(timer);
+            if (ready()) install(); else console.warn("[logistics] calculator not found, add-on not started");
+        }
+    }, 100);
+})();
