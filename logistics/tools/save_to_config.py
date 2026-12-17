@@ -144,8 +144,12 @@ def build_config(islands, flow_list, base):
             if g in RESIDENCES:
                 tiers[RESIDENCES[g]["populationLevel"]] += n
             elif isl["prod_n"][g]:
+                # The calculator's percentBoost is a BOOST (items, electricity), used to size buildings.
+                # Below 100% the game's productivity means missing inputs or workers, not a weaker
+                # building, so only carry it over when it is above 100%.
                 pct = round(100 * isl["prod_sum"][g] / isl["prod_n"][g])
-                data[f"{g}.percentBoost"] = str(max(pct, 1))
+                if pct > 100:
+                    data[f"{g}.percentBoost"] = str(pct)
         for lvl, n in tiers.items():
             data[f"{lvl}.existingBuildings"] = str(n)
         cfg[name] = json.dumps(data, indent=4)
