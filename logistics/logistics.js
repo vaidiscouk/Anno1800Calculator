@@ -35,30 +35,64 @@
     }
 
     // ---------- per island, per good ----------
-    // production   = what the existing buildings make (incl. item extra goods)
-    // demand       = residents + factories on the island (trade routes and contracts excluded)
-    // routeIn/Out  = trade route t/min, split into same-region and other-region
-    function goodsOf(island) {
+    // production = what the existing buildings make (incl. item extra goods)
+    // demand     = residents' needs + inputs of the EXISTING factories on the island.
+    //              (The calculator's own totals size whole chains to the need; here we want
+    //              what the island really consumes with what is built.)
+    // routes     = every trade route from the calculator's trade manager, split into
+    //              same-region and other-region, attached to the good it carries.
+    function routeFlows() {
+        const m = new Map();                    // island -> Map(guid -> {inSame,outSame,inOther,outOther})
+        const add = (isl, g, key, amt) => {
+            if (!m.has(isl)) m.set(isl, new Map());
+            const mm = m.get(isl);
+            if (!mm.has(g)) mm.set(g, { inSame: 0, outSame: 0, inOther: 0, outOther: 0 });
+            mm.get(g)[key] += amt;
+        };
+        const routes = window.view.tradeManager ? u(window.view.tradeManager.routes) : [];
+        for (const r of routes || []) {
+            const p = r.fromFactory && r.fromFactory.product;
+            if (!p) continue;
+            const amt = u(r.amount) || 0;
+            const other = r.from.session !== r.to.session;
+            add(r.to, p.guid, other ? "inOther" : "inSame", amt);
+            add(r.from, p.guid, other ? "outOther" : "outSame", amt);
+        }
+        return m;
+    }
+
+    function goodsOf(island, flows) {
+        flows = flows || routeFlows();
         const map = new Map();
-        for (const f of island.factories || []) {
-            if (!f.product || !f.tradeList) continue;
-            const g = f.product.guid;
-            let e = map.get(g);
+        const entry = (p, f) => {
+            let e = map.get(p.guid);
             if (!e) {
-                e = { guid: g, name: productName(f), icon: f.product.icon, production: 0, demand: 0,
+                e = { guid: p.guid, name: u(p.name), icon: p.icon, production: 0, demand: 0,
                       inSame: 0, outSame: 0, inOther: 0, outOther: 0 };
-                map.set(g, e);
+                map.set(p.guid, e);
             }
+            return e;
+        };
+        for (const f of island.factories || []) {
+            if (!f.product) continue;
+            const e = entry(f.product);
             e.production += (u(f.inputAmountByExistingBuildings) || 0) + (u(f.extraGoodProductionAmount) || 0);
-            const tradeIn = u(f.tradeList.inputAmount) || 0;
-            const contractIn = f.contractList ? (u(f.contractList.inputAmount) || 0) : 0;
-            e.demand += Math.max(0, (u(f.totalDemands) || 0) - tradeIn - contractIn);
-            for (const r of u(f.tradeList.routes) || []) {
-                const amt = u(r.amount) || 0;
-                const other = r.from.session !== r.to.session;
-                if (r.to === island) other ? e.inOther += amt : e.inSame += amt;
-                if (r.from === island) other ? e.outOther += amt : e.outSame += amt;
+            for (const d of u(f.demands) || []) {
+                if (d.consumer) {               // input of another factory: count what its existing buildings use
+                    e.demand += (u(d.consumer.inputAmountByExistingBuildings) || 0) * (d.factor || 1);
+                } else {
+                    e.demand += u(d.amount) || 0;   // residents, public buildings, other needs
+                }
             }
+        }
+        const fl = flows.get(island);
+        if (fl) for (const [g, x] of fl) {
+            const e = map.get(g) || (() => {
+                const p = window.view.assetsMap.get(g);
+                return p ? entry(p) : null;
+            })();
+            if (!e) continue;
+            Object.keys(x).forEach(k => e[k] += x[k]);
         }
         return map;
     }
@@ -66,12 +100,13 @@
     // ---------- region totals ----------
     function regionTotals() {
         const regions = new Map();
+        const flows = routeFlows();
         for (const isl of islands()) {
             const rn = regionName(isl);
             if (!regions.has(rn)) regions.set(rn, { name: rn, goods: new Map(), islands: [] });
             const R = regions.get(rn);
             R.islands.push(isl);
-            for (const [g, e] of goodsOf(isl)) {
+            for (const [g, e] of goodsOf(isl, flows)) {
                 let t = R.goods.get(g);
                 if (!t) {
                     t = { guid: g, name: e.name, icon: e.icon, production: 0, demand: 0, inOther: 0, outOther: 0, perIsland: [] };
