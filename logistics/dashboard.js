@@ -57,7 +57,10 @@
                 c.cons = Math.max(0, c.prod + c.rin - c.rout - c.change);
                 c.relay = c.stock < 1 && c.rin > 0.05 && c.rout > 0.05;      // passes straight through (hub)
                 c.left = c.change < -0.05 ? c.stock / -c.change : null;
-                c.empty = c.stock < 1 && !c.relay && c.cons > 0.05 && c.prod + c.rin < c.cons + 0.05;
+                // empty = ran down to zero during the window. Stock sitting at 0 with no change means
+                // everything made is used as it arrives: tight, but not running out, so no alert.
+                c.empty = c.stock < 1 && !c.relay && c.change < -0.05;
+                c.atZero = c.stock < 1 && !c.relay && !c.empty && c.cons > 0.05;
                 isl.cells.push(c);
                 D.cells.push(c);
             }
@@ -226,7 +229,7 @@
             <table><thead><tr><th>Good</th><th class="r">Stock</th><th class="r">Change /min</th><th class="r">Empty in</th><th class="r">Produced</th>
             <th class="r">Routes in</th><th class="r">Routes out</th><th class="r">Used</th></tr></thead><tbody>
             ${cells.map(c => `<tr class="${c.empty || (c.left != null && c.left < 30) ? "bad" : (c.left != null && c.left < RUN_OUT_MIN ? "warn" : "")}">
-                <td>${goodIcon(c.g)}${esc(goodName(c.g))}${c.relay ? ' <span class="small muted">(passes through)</span>' : ""}</td>
+                <td>${goodIcon(c.g)}${esc(goodName(c.g))}${c.relay ? ' <span class="small muted">(passes through)</span>' : ""}${c.atZero ? ' <span class="small muted">(at 0: used as fast as it comes)</span>' : ""}</td>
                 <td class="r">${fmt(c.stock, 0)}</td><td class="r">${fmt(c.change)}</td><td class="r">${fmtMin(c.empty ? 0 : c.left)}</td>
                 <td class="r">${fmt(c.prod)}</td><td class="r">${fmt(c.rin)}</td><td class="r">${fmt(c.rout)}</td><td class="r">${fmt(c.cons)}</td></tr>`).join("")}
             </tbody></table>
