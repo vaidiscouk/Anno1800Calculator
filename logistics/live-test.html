@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Live save reading – test</title>
+<style>
+    body { font: 14px/1.5 system-ui, "Segoe UI", sans-serif; margin: 24px; max-width: 900px; color: #222; }
+    button, label.btn { padding: 6px 12px; margin-right: 8px; cursor: pointer; border: 1px solid #1d3b53; background: #1d3b53; color: #fff; border-radius: 4px; }
+    #pick-file { display: none; }
+    table { border-collapse: collapse; margin-top: 12px; }
+    td, th { border: 1px solid #ddd; padding: 4px 10px; text-align: left; }
+    td.r { text-align: right; }
+    .ok { color: #2e7d32; font-weight: 600; } .bad { color: #c62828; font-weight: 600; }
+    #log { background: #f6f6f6; padding: 10px; white-space: pre-wrap; font: 12px monospace; max-height: 300px; overflow: auto; }
+</style>
+</head>
+<body>
+<h2>Live save reading – test</h2>
+<p>Tests two things before building live reading: (1) can this browser keep access to your save folder and spot new autosaves,
+and (2) how long reading one save takes in the browser. It only <b>reads</b>; nothing is written to your folder.</p>
+<p>
+    <button id="pick-folder">Choose save folder</button>
+    <button id="reconnect" style="display:none">Reconnect to folder</button>
+    <label class="btn" for="pick-file">Or pick one save file</label><input type="file" id="pick-file" accept=".a7s">
+</p>
+<p class="small">Folder: <code>Documents\Anno 1800\accounts\&lt;id&gt;\&lt;profile&gt;</code> (the one with Autosave … .a7s files).</p>
+<div id="status"></div>
+<table id="results"></table>
+<h3>Log</h3>
+<div id="log"></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const log = m => { $("#log").textContent += new Date().toLocaleTimeString("en-GB") + "  " + m + "\n"; };
+const status = (m, cls) => $("#status").innerHTML = `<p class="${cls || ""}">${m}</p>`;
+
+// ---------------- RDA V2.2 archive ----------------
+async function rdaFiles(file) {
+    const u64 = (dv, o) => Number(dv.getBigUint64(o, true));
+    const read = async (o, n) => new DataView(await file.slice(o, o + n).arrayBuffer());
+    const magic = new TextDecoder().decode(await file.slice(0, 18).arrayBuffer());
+    if (magic !== "Resource File V2.2") throw new Error("not an Anno save (RDA V2.2)");
+    let off = u64(await read(784, 8), 0);
+    const out = [];
+    while (off && off < file.size) {
+        const b = await read(off, 32);
+        const flags = b.getUint32(0, true), count = b.getUint32(4, true), comp = u64(b, 8), next = u64(b, 24);
+        if (count) {
+            let hdrOff = off - comp, blob = null;
+            if (flags & 4) {                                   // memory-resident block
+                const m = await read(off - 16, 16);
+                const compSz = u64(m, 0);
+                hdrOff = off - 16 - comp;
+                const raw = new Uint8Array(await file.slice(hdrOff - compSz, hdrOff).arrayBuffer());
+                blob = flags & 1 ? await inflate(raw) : raw;
+            }
+            let hdr = new Uint8Array(await file.slice(hdrOff, hdrOff + comp).arrayBuffer());
+            if (flags & 1) hdr = await inflate(hdr);
+            const hv = new DataView(hdr.buffer, hdr.byteOffset, hdr.byteLength);
+            for (let i = 0; i < count; i++) {
+                const e = i * 560;
+                const name = new TextDecoder("utf-16le").decode(hdr.subarray(e, e + 520)).split("\0")[0];
+                const fo = u64(hv, e + 520), fc = u64(hv, e + 528), fs = u64(hv, e + 536);
+                if (flags & 8) continue;
+                out.push({ name, get: async () => {
+                    if (blob) return blob.subarray(fo, fo + fs);
+                    const raw = new Uint8Array(await file.slice(fo, fo + fc).arrayBuffer());
+                    return flags & 1 ? inflate(raw) : raw;
+                } });
+            }
+        }
+        off = next;
+    }
+    return out;
+}
+
+// zlib (RFC 1950) = the "deflate" format of the browser's DecompressionStream
+async function inflate(bytes) {
+    const ds = new DecompressionStream("deflate");
+    const buf = await new Response(new Blob([bytes]).stream().pipeThrough(ds)).arrayBuffer();
+    return new Uint8Array(buf);
+}
+
+// ---------------- FileDB (V2/V3) ----------------
+function parseFileDB(b) {
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const L = b.byteLength;
+    const tagsOff = dv.getInt32(L - 16, true), attrOff = dv.getInt32(L - 12, true);
+    const dict = off => {
+        const n = dv.getInt32(off, true), ids = [];
+        for (let i = 0; i < n; i++) ids.push(dv.getUint16(off + 4 + 2 * i, true));
+        let p = off + 4 + 2 * n; const map = new Map();
+        for (let i = 0; i < n; i++) { let e = p; while (b[e] !== 0) e++; map.set(ids[i], new TextDecoder().decode(b.subarray(p, e))); p = e + 1; }
+        return map;
+    };
+    const tags = dict(tagsOff), attrs = dict(attrOff);
+    const root = { n: "<root>", c: [] }, stack = [root];
+    let p = 0, nodes = 0;
+    const end = Math.min(tagsOff, attrOff);
+    while (p < end && stack.length) {
+        const size = dv.getInt32(p, true), id = dv.getInt32(p + 4, true) & 0xFFFF;
+        p += 8;
+        if (id >= 32768) {
+            stack[stack.length - 1].c.push({ n: attrs.get(id) || "a" + id, v: b.subarray(p, p + size) });
+            p += Math.ceil(size / 8) * 8; nodes++;
+        } else if (id !== 0) {
+            const t = { n: tags.get(id) || "t" + id, c: [] };
+            stack[stack.length - 1].c.push(t); stack.push(t); nodes++;
+        } else stack.pop();
+    }
+    return { root, nodes };
+}
+const first = (n, name) => n && n.c && n.c.find(x => x.n === name);
+const i32 = v => new DataView(v.buffer, v.byteOffset, v.byteLength).getInt32(0, true);
+
+// ---------------- one full read, timed ----------------
+async function readSave(file) {
+    const t = [performance.now()];
+    const files = await rdaFiles(file);
+    const dataEntry = files.find(f => f.name === "data.a7s");
+    if (!dataEntry) throw new Error("data.a7s not found in the save");
+    const packed = await dataEntry.get();
+    t.push(performance.now());
+    const raw = await inflate(packed);
+    t.push(performance.now());
+    const main = parseFileDB(raw);
+    t.push(performance.now());
+    // every region's session is a document inside the main one
+    const gs = first(first(main.root, "MetaGameManager"), "GameSessions");
+    let sessionNodes = 0, islandsNamed = 0, sessions = 0;
+    for (const s of (gs ? gs.c : []).filter(x => x.n === "t1")) {
+        const bd = first(first(s, "SessionData"), "BinaryData");
+        if (!bd || !bd.v) continue;
+        const sp = parseFileDB(bd.v);
+        sessions++; sessionNodes += sp.nodes;
+        const ai = first(first(sp.root, "GameSessionManager"), "AreaInfo");
+        islandsNamed += (ai ? ai.c : []).filter(a => a.n === "t1" && first(a, "CityName")).length;
+    }
+    t.push(performance.now());
+    const rm = first(first(first(main.root, "MetaGameManager"), "SessionTradeRouteManager"), "RouteMap");
+    const routes = rm ? rm.c.filter(x => x.n === "t1").length : 0;
+    return {
+        file: file.name, size: file.size, modified: new Date(file.lastModified),
+        unpackMs: t[1] - t[0], inflateMs: t[2] - t[1], parseMainMs: t[3] - t[2], parseSessionsMs: t[4] - t[3], totalMs: t[4] - t[0],
+        rawMB: raw.byteLength / 1048576, nodes: main.nodes + sessionNodes, sessions, islandsNamed, routes,
+        heapMB: performance.memory ? performance.memory.usedJSHeapSize / 1048576 : null,
+    };
+}
+
+function show(r) {
+    const row = (k, v) => `<tr><th>${k}</th><td class="r">${v}</td></tr>`;
+    $("#results").innerHTML =
+        row("File", r.file) + row("Size", (r.size / 1048576).toFixed(1) + " MB") +
+        row("Saved", r.modified.toLocaleString("en-GB")) +
+        row("Unpack archive", r.unpackMs.toFixed(0) + " ms") + row("Decompress", r.inflateMs.toFixed(0) + " ms") +
+        row("Read main data", r.parseMainMs.toFixed(0) + " ms") + row(`Read ${r.sessions} regions`, r.parseSessionsMs.toFixed(0) + " ms") +
+        row("<b>Total</b>", `<b>${(r.totalMs / 1000).toFixed(1)} s</b>`) +
+        row("Uncompressed data", r.rawMB.toFixed(0) + " MB") + row("Data nodes", r.nodes.toLocaleString("en-GB")) +
+        row("Named islands found", r.islandsNamed) + row("Trade routes found", r.routes) +
+        (r.heapMB ? row("Browser memory in use", r.heapMB.toFixed(0) + " MB") : "");
+}
+
+async function readAndShow(file, why) {
+    status(`Reading ${file.name} (${why})…`);
+    try {
+        const r = await readSave(file);
+        show(r);
+        status(`Read <b>${file.name}</b> in <b>${(r.totalMs / 1000).toFixed(1)} s</b>.`, "ok");
+        log(`${why}: ${file.name} read in ${(r.totalMs / 1000).toFixed(1)} s, ${r.islandsNamed} named islands, ${r.routes} routes`);
+    } catch (e) {
+        status("Could not read the save: " + e.message, "bad");
+        log("ERROR " + e.message);
+    }
+}
+
+// ---------------- folder access, remembered between visits ----------------
+const DB = () => new Promise((res, rej) => {
+    const q = indexedDB.open("anno-live", 1);
+    q.onupgradeneeded = () => q.result.createObjectStore("h");
+    q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+});
+async function saveHandle(h) { const db = await DB(); db.transaction("h", "readwrite").objectStore("h").put(h, "folder"); }
+async function loadHandle() {
+    const db = await DB();
+    return new Promise(res => { const r = db.transaction("h").objectStore("h").get("folder"); r.onsuccess = () => res(r.result); r.onerror = () => res(null); });
+}
+
+let folder = null, lastSeen = null, timer = null;
+
+async function newestSave(dir) {
+    let best = null;
+    for await (const [name, h] of dir.entries()) {
+        if (h.kind !== "file" || !name.toLowerCase().endsWith(".a7s")) continue;
+        const f = await h.getFile();
+        if (!best || f.lastModified > best.lastModified) best = f;
+    }
+    return best;
+}
+
+async function check(why) {
+    if (!folder) return;
+    const f = await newestSave(folder);
+    if (!f) { status("No .a7s saves in that folder – pick the profile folder with the Autosave files.", "bad"); return; }
+    if (lastSeen && f.name === lastSeen.name && f.lastModified === lastSeen.lastModified) {
+        log(`checked: newest is still ${f.name}`);
+        return;
+    }
+    lastSeen = { name: f.name, lastModified: f.lastModified };
+    await readAndShow(f, why);
+}
+
+function startWatching() {
+    clearInterval(timer);
+    timer = setInterval(() => check("new autosave detected").catch(e => log("ERROR " + e.message)), 60000);
+    log("watching the folder: checking every 60 s");
+}
+
+async function useFolder(h, why) {
+    folder = h; lastSeen = null;
+    $("#reconnect").style.display = "none";
+    log(`folder: ${h.name} (${why})`);
+    await check("newest save in folder");
+    startWatching();
+}
+
+$("#pick-folder").onclick = async () => {
+    if (!window.showDirectoryPicker) { status("This browser can't open folders. Use Chrome or Edge on the PC.", "bad"); return; }
+    try {
+        const h = await window.showDirectoryPicker({ id: "anno-saves", mode: "read" });
+        await saveHandle(h);
+        await useFolder(h, "chosen");
+    } catch (e) { if (e.name !== "AbortError") log("ERROR " + e.message); }
+};
+
+$("#reconnect").onclick = async () => {
+    const h = await loadHandle();
+    if (h && (await h.requestPermission({ mode: "read" })) === "granted") await useFolder(h, "reconnected with one click");
+};
+
+$("#pick-file").onchange = e => { const f = e.target.files[0]; if (f) readAndShow(f, "picked file"); e.target.value = ""; };
+
+(async () => {
+    const h = await loadHandle().catch(() => null);
+    if (!h) { log("no folder remembered yet"); return; }
+    const p = await h.queryPermission({ mode: "read" });
+    log(`remembered folder: ${h.name}, permission now: ${p}`);
+    if (p === "granted") await useFolder(h, "remembered, no prompt needed");
+    else { $("#reconnect").style.display = ""; status(`Folder <b>${esc(h.name)}</b> remembered. Chrome wants one click to allow it again.`); }
+})();
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+window.__live = { readSave };
+</script>
+</body>
+</html>
