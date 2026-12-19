@@ -134,13 +134,25 @@
             const needAll = L.dest.reduce((t, d) => t + Math.max(0, d.use - d.own) * d.share, 0);
             const gapS = rows.find(r => r.action === "load") && rows.find(r => r.action === "load").gap;
             const shipRate = gapS ? rows.find(r => r.action === "load").slots * L.limit / gapS : null;
-            L.check = { needAll, supply: S ? S.made + S.routeIn - S.localUse : 0, shipRate };
+            // What the ship really moved. If the source warehouse is well stocked but the ship still
+            // takes far less than its slots hold, it is limited by time at the pier (loading), not by size.
+            const srcCell = S && cellOf(S.aid, L.good);
+            const moved = srcCell ? Math.max(0, -(srcCell.byRoute[L.route.id] || 0)) : null;
+            const loadRow = rows.find(r => r.action === "load");
+            const perVisitMoved = moved != null && gapS ? moved * gapS : null;
+            const pierLimited = srcCell && loadRow && perVisitMoved != null && srcCell.stock > 2 * loadRow.slots * L.limit &&
+                                perVisitMoved < 0.8 * loadRow.slots * L.limit;
+            L.check = { needAll, supply: S ? S.made + S.routeIn - S.localUse : 0, shipRate: pierLimited ? moved : shipRate,
+                        capacityRate: shipRate, moved, perVisitMoved, pierLimited };
             if (L.mode === "full") {
                 notes.length = 0;
                 if (S && L.check.supply < needAll * 0.95)
                     notes.push(`not enough: ${isl.get(S.aid).name} makes or receives ${L.check.supply.toFixed(1)} t/min, destinations use ${needAll.toFixed(1)} (short ${(needAll - L.check.supply).toFixed(1)} t/min)`);
-                if (shipRate != null && shipRate < Math.max(needAll, L.check.supply) * 0.95)
-                    notes.push(`ship can't keep up: carries at most ${shipRate.toFixed(1)} t/min (${rows.find(r => r.action === "load").slots} slots every ${gapS.toFixed(1)} min), needed ${Math.max(needAll, L.check.supply).toFixed(1)}`);
+                const want = needAll;                       // enough for where it goes is what matters
+                if (pierLimited && moved < want * 0.95)
+                    notes.push(`ship can't keep up: it takes only ~${Math.round(perVisitMoved)} t per visit (${moved.toFixed(1)} t/min) although ${Math.round(srcCell.stock)} t are waiting and the slot holds ${loadRow.slots * L.limit} t, so time at the pier limits it, not size; ${isl.get(L.dest[0].aid).name} needs ${want.toFixed(1)} t/min: add a second ship (a bigger one won't help)`);
+                else if (!pierLimited && shipRate != null && shipRate < want * 0.95)
+                    notes.push(`ship can't keep up: carries at most ${shipRate.toFixed(1)} t/min (${loadRow.slots} slots every ${gapS.toFixed(1)} min), needed ${want.toFixed(1)}`);
             }
             if (L.mode === "set" && L.source && L.source.extra > 1 && L.source.stock > 200)
                 notes.push(`${isl.get(L.source.aid).name} has ${L.source.extra.toFixed(1)} t/min more than all its routes need: its stock will grow (cut production or add a destination)`);
