@@ -16,6 +16,13 @@
     const DEFAULTS = { bufferMin: 60, minStock: 50, refillMin: 120, round: 5, slotLimit: 100,
                        selfRefillMin: 10, unknownRefillMin: 20, reserveMargin: 1.5 };
 
+    // Tonnes per cargo slot by ship type, with the "[Gameplay] Ship Capacity" mod (vanilla is 50 t).
+    // The route's slot setting (e.g. 100) is only an upper limit: a Schooner still holds 50 t per slot.
+    const SLOT_T = { 100438: 50, 100441: 75, 103108: 75, 1010062: 100, 118718: 100, 132404: 100, 100853: 500,
+                     1059: 100, 1060: 100, 1654: 100, 1655: 100 };
+    const SHIP_NAME = { 100438: "Schooner", 100441: "Clipper", 103108: "Clipper", 1010062: "Cargo Ship", 118718: "Great Eastern",
+                        132404: "Reefer", 100853: "Oil Tanker", 1059: "airship", 1060: "airship", 1654: "airship", 1655: "airship" };
+
     function plan(model, opt = {}) {
         const o = Object.assign({}, DEFAULTS, opt);
         const isl = new Map(model.islands.map(i => [i.aid, i]));
@@ -32,7 +39,9 @@
         const legs = [];
         for (const r of model.routes) {
             if (!r.active || !r.stations) continue;
-            const limit = Math.max(o.slotLimit, ...r.stations.flatMap(s => s.slots.map(x => x.amount)));
+            const set = Math.max(...r.stations.flatMap(s => s.slots.map(x => x.amount)), 0) || o.slotLimit;
+            const hold = r.ships.length ? Math.min(...r.ships.map(sh => SLOT_T[sh.guid] || 50)) : o.slotLimit;
+            const limit = Math.min(set, hold);           // what one slot really carries
             const goods = new Set(r.stations.flatMap(s => s.slots.map(x => x.good)));
             for (const g of goods) {
                 const stops = r.stations.map((s, i) => ({ i, aid: s.aid, slots: s.slots.filter(x => x.good === g) })).filter(s => s.slots.length);
@@ -164,17 +173,20 @@
             const perVisitMoved = moved != null && gapS ? moved * gapS : null;
             const pierLimited = srcCell && loadRow && perVisitMoved != null && srcCell.stock > 2 * loadRow.slots * L.limit &&
                                 perVisitMoved < 0.8 * loadRow.slots * L.limit;
-            L.check = { needAll, supply: S ? S.made + S.routeIn - S.localUse : 0, shipRate: pierLimited ? moved : shipRate,
+            L.check = { needAll, supply: S ? S.made + S.routeIn - S.localUse : 0, shipRate: pierLimited ? Math.min(moved, shipRate) : shipRate,
                         capacityRate: shipRate, moved, perVisitMoved, pierLimited };
             if (L.mode === "full") {
                 notes.length = 0;
                 if (S && L.check.supply < needAll * 0.95)
                     notes.push(`not enough: ${isl.get(S.aid).name} makes or receives ${L.check.supply.toFixed(1)} t/min, destinations use ${needAll.toFixed(1)} (short ${(needAll - L.check.supply).toFixed(1)} t/min)`);
                 const want = needAll;                       // enough for where it goes is what matters
-                if (pierLimited && moved < want * 0.95)
-                    notes.push(`ship can't keep up: it takes only ~${Math.round(perVisitMoved)} t per visit (${moved.toFixed(1)} t/min) although ${Math.round(srcCell.stock)} t are waiting and the slot holds ${loadRow.slots * L.limit} t, so time at the pier limits it, not size; ${isl.get(L.dest[0].aid).name} needs ${want.toFixed(1)} t/min: add a second ship (a bigger one won't help)`);
-                else if (!pierLimited && shipRate != null && shipRate < want * 0.95)
-                    notes.push(`ship can't keep up: carries at most ${shipRate.toFixed(1)} t/min (${loadRow.slots} slots every ${gapS.toFixed(1)} min), needed ${want.toFixed(1)}`);
+                const shipType = L.route.ships.length ? SHIP_NAME[L.route.ships[0].guid] || "ship" : "ship";
+                const full = perVisitMoved != null && loadRow && perVisitMoved >= 0.8 * loadRow.slots * L.limit;
+                if (moved != null && moved < want * 0.95 && srcCell && srcCell.stock > loadRow.slots * L.limit) {
+                    if (full) notes.push(`ship is full every trip: the ${shipType} carries ${loadRow.slots} × ${L.limit} t = ${loadRow.slots * L.limit} t per visit every ${gapS.toFixed(1)} min (${moved.toFixed(1)} t/min) while ${Math.round(srcCell.stock)} t wait; ${isl.get(L.dest[0].aid).name} needs ${want.toFixed(1)} t/min: give it another slot, use a ship with bigger slots, or add a second ship`);
+                    else notes.push(`ship takes only ~${Math.round(perVisitMoved)} t per visit (${moved.toFixed(1)} t/min) although ${Math.round(srcCell.stock)} t wait and it holds ${loadRow.slots * L.limit} t; ${isl.get(L.dest[0].aid).name} needs ${want.toFixed(1)} t/min: check the route's slot settings`);
+                } else if (shipRate != null && shipRate < want * 0.95)
+                    notes.push(`ship can't keep up: carries at most ${shipRate.toFixed(1)} t/min (${loadRow.slots} slots × ${L.limit} t every ${gapS.toFixed(1)} min), needed ${want.toFixed(1)}`);
             }
             if (L.mode === "set" && L.source && L.source.extra > 1 && L.source.stock > 200)
                 notes.push(`${isl.get(L.source.aid).name} has ${L.source.extra.toFixed(1)} t/min more than all its routes need: its stock will grow (cut production or add a destination)`);

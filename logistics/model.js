@@ -106,11 +106,33 @@
     async function build(file, opt = {}) {
         const areas = [];
         const ships = [];
+        const maps = new Map();                         // sguid -> { islands (templates), centres (area id -> x,z) }
         const buildings = new Map();                    // aid -> Map(guid -> { n, prodSum, prodN })
         const r = await A.readSave(file, (sguid, sroot) => {
+            // island templates on this region's map (every island, owned or not): corner position + size class
+            const mt = first(sroot, "GameSessionManager", "MapTemplate");
+            const SIZE = { l: 320, m: 256, s: 128, "3rdparty": 176 };
+            const tmpl = [];
+            for (const te of all(mt, "TemplateElement")) {
+                const el = first(te, "Element"), fp = first(el, "MapFilePath"), pos = first(el, "Position");
+                if (!fp || !pos || pos.v.byteLength < 8) continue;
+                const path = utf16(fp.v), fname = path.split("/").pop();
+                const m = /_(l|m|s|d|3rdparty)\d*_/.exec(fname + "_") || /_(l|m|s|d|3rdparty)/.exec(fname);
+                const cls = m ? m[1] : "m";
+                if (cls === "d") continue;                       // decoration rocks
+                const d = new DataView(pos.v.buffer, pos.v.byteOffset, 8), w = SIZE[cls] || 224;
+                tmpl.push({ x: d.getInt32(0, true) + w / 2, z: d.getInt32(4, true) + w / 2, size: w, cls, thirdParty: cls === "3rdparty" || /3rdparty/.test(fname) });
+            }
+            maps.set(sguid, { islands: tmpl, centres: new Map() });
             for (const am of (first(sroot, "GameSessionManager", "AreaManagers") || { c: [] }).c) {
                 const am_id = +(/AreaManager_(\d+)/.exec(am.n) || [])[1];
+                let sx = 0, sz = 0, sn = 0;
                 for (const o of all(first(am, "AreaObjectManager", "GameObject", "objects"), "t1")) {
+                    const p = first(o, "Position");
+                    if (am_id && p && p.v && p.v.byteLength >= 12 && !first(o, "Walking")) {
+                        const d = new DataView(p.v.buffer, p.v.byteOffset, 12);
+                        sx += d.getFloat32(0, true); sz += d.getFloat32(8, true); sn++;
+                    }
                     if (opt.factories && am_id) {
                         const g = i32(first(o, "guid") && first(o, "guid").v);
                         if (opt.factories.has(g)) {
@@ -132,6 +154,7 @@
                                  route: i32(first(ptv, "TradeRouteID") && first(ptv, "TradeRouteID").v),
                                  slots: all(sl, "t1").length });
                 }
+                if (am_id && sn > 20) maps.get(sguid).centres.set(am_id, { x: sx / sn, z: sz / sn });
             }
             for (const [ak, area] of pairs(first(sroot, "GameSessionManager", "AreaInfo"))) {
                 const aid = u16(ak.v);
@@ -150,6 +173,11 @@
         for (const sh of ships) if (routes.has(sh.route)) routes.get(sh.route).ships.push(sh);
         const model = finish(areas, stats, routes);
         model.ships = ships;
+        model.maps = [...maps].map(([sguid, m]) => ({ sguid, region: REGION[sguid] || "?", islands: m.islands }));
+        for (const i of model.islands) {
+            const c = maps.get(i.sguid) && maps.get(i.sguid).centres.get(i.aid);
+            i.pos = c ? { x: Math.round(c.x), z: Math.round(c.z) } : null;
+        }
         for (const i of model.islands) {
             const m = buildings.get(i.aid);
             i.buildings = m ? [...m].map(([guid, b]) => ({ guid, n: b.n, productivity: b.prodN ? b.prodSum / b.prodN : null })) : [];
