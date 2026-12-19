@@ -264,7 +264,9 @@
         const sel = $("#logistics-map-region");
         const current = sel.val();
         sel.empty();
-        for (const g of Object.keys(L.maps)) if (L.maps[g].owned && L.maps[g].owned.length)
+        const order = Object.keys(L.maps).filter(g => L.maps[g].owned && L.maps[g].owned.length)
+            .sort((a, b) => L.maps[b].owned.length - L.maps[a].owned.length);   // biggest region first
+        for (const g of order)
             sel.append(`<option value="${g}">${esc(L.sessions[g] || g)}</option>`);
         if (current && L.maps[current]) sel.val(current);
         const g = sel.val();
