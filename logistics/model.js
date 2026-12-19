@@ -1,0 +1,173 @@
+// Network model (roadmap step 2): for every island and good, where it comes from and where it goes,
+// measured from one save over the same window as the game's own statistics (~110 min).
+//
+//   change in stock = produced + route in − route out + trader in − trader out − used here
+//
+// Everything on the right except "used here" is measured from the save:
+//   produced           EconomyStatisticManager snapshots, GenerationPerProduct (t/min)
+//   stock              snapshots, AmountPerProduct (first and last snapshot in the window)
+//   route in/out       AreaInfo/PassiveTrade/History/TradeRouteEntries (every ship visit, timed)
+//   trader in/out      AreaInfo/PassiveTrade/History/PassiveTradeEntries (Captain Tobias at the
+//                      Docklands, other traders), timed
+// "used here" is the balance; the game also records consumption itself (ConsumptionPerProduct), so the
+// difference between the two ("gap") checks the model. A clear gap is flagged.
+(function (root) {
+    "use strict";
+    const A = root.AnnoSave || (typeof require === "function" ? require("./annosave.js") : null);
+    const { first, all, pairs, i32, u16, i64, f32, utf16 } = A;
+
+    const REGION = { 180023: "OW", 180025: "NW", 110934: "CT", 180045: "AR", 112132: "EN" };
+    const TOBIAS_SHIP = 132706;                         // Captain Tobias' ship, seen only at Docklands
+
+    const flatMap = (n, float) => {                     // alternating key/value attributes
+        const out = new Map(), c = n && n.c ? n.c : [];
+        for (let i = 0; i + 1 < c.length; i += 2) out.set(i32(c[i].v), float ? f32(c[i + 1].v) : i32(c[i + 1].v));
+        return out;
+    };
+
+    function statsOf(main) {
+        const ah = first(main, "MetaGameManager", "EconomyStatisticManager", "History", "areaHistory");
+        const out = new Map();
+        for (const [k, v] of pairs(ah)) {
+            const snaps = all(first(v, "Snapshots"), "t1")
+                .map(s => ({ t: i64(first(s, "CreationTime") && first(s, "CreationTime").v), s }))
+                .sort((a, b) => a.t - b.t);
+            if (snaps.length < 2) continue;
+            const a = snaps[0], z = snaps[snaps.length - 1];
+            const gen = new Map(), con = new Map();
+            const inside = snaps.slice(1);              // each snapshot covers the 10 min before it
+            for (const { s } of inside) {
+                for (const [g, x] of flatMap(first(s, "GenerationPerProduct"), true)) gen.set(g, (gen.get(g) || 0) + x / inside.length);
+                for (const [g, x] of flatMap(first(s, "ConsumptionPerProduct"), true)) con.set(g, (con.get(g) || 0) + x / inside.length);
+            }
+            out.set(u16(k.v), {
+                t0: a.t, t1: z.t,
+                stock0: flatMap(first(a.s, "AmountPerProduct")), stock1: flatMap(first(z.s, "AmountPerProduct")),
+                produced: gen, consumed: con, residents: flatMap(first(z.s, "AmountPerPopulation")),
+            });
+        }
+        return out;
+    }
+
+    // events: { kind: "route"|"trader", key, label, good, amount (+ arrived, − left), t }
+    function historyOf(area) {
+        const h = first(area, "PassiveTrade", "History");
+        const ev = [];
+        const read = (e, kind, key) => {
+            const t = i64(first(e, "ExecutionTime") && first(e, "ExecutionTime").v);
+            if (!t) return;
+            const ship = i32(first(e, "TraderShip") && first(e, "TraderShip").v);
+            const trader = u16(first(e, "Trader", "id") && first(e, "Trader", "id").v);
+            const rname = utf16(first(e, "RouteName") && first(e, "RouteName").v);
+            for (const g of all(first(e, "TradedGoods"), "t1")) {
+                const gg = first(g, "GoodGuid"), ga = first(g, "GoodAmount");
+                if (!gg || !ga) continue;
+                const k = kind === "route" ? key : (ship === TOBIAS_SHIP ? "tobias" : "trader " + trader);
+                ev.push({ kind, key: k, label: rname, ship, good: i32(gg.v), amount: i32(ga.v), t });
+            }
+        };
+        for (const [rk, lst] of pairs(first(h, "TradeRouteEntries")))
+            for (const e of all(lst, "t1")) read(e, "route", i32(rk.v));
+        const pe = first(h, "PassiveTradeEntries");
+        for (const lst of all(pe, "t1"))
+            for (const e of all(lst, "t1")) read(e, "trader");
+        return ev;
+    }
+
+    function routesOf(main) {
+        const rm = first(main, "MetaGameManager", "SessionTradeRouteManager", "RouteMap");
+        const out = new Map();
+        for (const t of all(rm, "t1")) {
+            const own = first(t, "Owner", "id");
+            if (own && u16(own.v) !== 0) continue;       // AI routes
+            const id = i32(first(t, "ID") && first(t, "ID").v);
+            out.set(id, {
+                id, name: utf16(first(t, "Name") && first(t, "Name").v) || "route " + id, active: true,
+                stops: all(first(t, "Stations"), "t1").map(s => u16(first(s, "AreaID") && first(s, "AreaID").v)),
+            });
+        }
+        return out;
+    }
+
+    // Build the model from a save File/Blob. Holds one region's tree at a time.
+    async function build(file) {
+        const areas = [];
+        const r = await A.readSave(file, (sguid, sroot) => {
+            for (const [ak, area] of pairs(first(sroot, "GameSessionManager", "AreaInfo"))) {
+                const aid = u16(ak.v);
+                const weo = first(area, "WasEverOwned"), own = first(area, "Owner");
+                const owned = !!(weo && weo.v[0] === 1 && own && (!first(own, "id") || u16(first(own, "id").v) === 0));
+                const events = historyOf(area);
+                if (!owned && !events.length) continue;
+                areas.push({ aid, sguid, region: REGION[sguid] || "?", owned,
+                             city: utf16(first(area, "CityName") && first(area, "CityName").v), events });
+            }
+        });
+        const stats = statsOf(r.main), routes = routesOf(r.main);
+        const model = finish(areas, stats, routes);
+        model.read = { ms: r.ms, nodes: r.nodes, regions: r.regions, rawMB: r.rawMB };
+        return model;
+    }
+
+    function finish(areas, stats, routes) {
+        // one common window: the statistics window of the islands (they share the same clock)
+        // (islands whose statistics stopped long ago, e.g. abandoned ones, are left out of it)
+        let t0 = Infinity, t1 = 0;
+        for (const s of stats.values()) t1 = Math.max(t1, s.t1);
+        for (const [k, s] of stats) { if (s.t1 < t1 - 15 * 60000) stats.delete(k); else t0 = Math.min(t0, s.t0); }
+        const islands = [];
+        for (const a of areas) {
+            const st = stats.get(a.aid);
+            const w0 = st ? st.t0 : t0, w1 = st ? st.t1 : t1, mins = (w1 - w0) / 60000;
+            if (!(mins > 0)) continue;
+            const goods = new Map();
+            const cell = g => {
+                if (!goods.has(g)) goods.set(g, { good: g, stock: 0, change: 0, produced: 0, routeIn: 0, routeOut: 0,
+                                                 tobiasIn: 0, tobiasOut: 0, traderIn: 0, traderOut: 0, consumed: 0, byRoute: {}, used: 0, gap: 0 });
+                return goods.get(g);
+            };
+            if (st) {
+                for (const [g, n] of st.stock1) cell(g).stock = n;
+                for (const g of new Set([...st.stock0.keys(), ...st.stock1.keys()]))
+                    cell(g).change = ((st.stock1.get(g) || 0) - (st.stock0.get(g) || 0)) / mins;
+                for (const [g, x] of st.produced) cell(g).produced = x;
+                for (const [g, x] of st.consumed) cell(g).consumed = x;
+            }
+            for (const e of a.events) {
+                if (e.t <= w0 || e.t > w1) continue;
+                const c = cell(e.good), x = Math.abs(e.amount) / mins, inn = e.amount > 0;
+                if (e.kind === "route") {
+                    c[inn ? "routeIn" : "routeOut"] += x;
+                    const k = e.key;
+                    c.byRoute[k] = (c.byRoute[k] || 0) + (inn ? x : -x);
+                    if (!routes.has(k)) routes.set(k, { id: k, name: e.label || "route " + k, active: false, stops: [] });
+                } else if (e.key === "tobias") c[inn ? "tobiasIn" : "tobiasOut"] += x;
+                else c[inn ? "traderIn" : "traderOut"] += x;
+            }
+            for (const c of goods.values()) {
+                // used here, worked out from the flows; compare with the game's own consumption figure
+                c.used = c.produced + c.routeIn - c.routeOut + c.tobiasIn - c.tobiasOut + c.traderIn - c.traderOut - c.change;
+                c.gap = st ? c.used - c.consumed : 0;      // no statistics (not your island): nothing to check against                // + : goods left that nothing shows; − : goods arrived that nothing shows
+                const moved = c.produced + c.consumed + c.routeIn + c.routeOut + c.tobiasIn + c.tobiasOut + c.traderIn + c.traderOut;
+                c.check = Math.abs(c.gap) > Math.max(0.5, 0.1 * moved) ? (c.gap > 0 ? "unexplained outflow" : "unexplained inflow") : "";
+            }
+            const name = a.city || "island " + a.aid;
+            islands.push({ aid: a.aid, sguid: a.sguid, region: a.region, owned: a.owned, name: `${a.region} ${name}`,
+                           window: { t0: w0, t1: w1, mins }, residents: st ? [...st.residents.values()].reduce((s, x) => s + x, 0) : 0,
+                           goods: [...goods.values()].filter(c => c.stock || c.change || c.produced || c.routeIn || c.routeOut ||
+                                                                  c.tobiasIn || c.tobiasOut || c.traderIn || c.traderOut) });
+        }
+        // route flows: who loads and who unloads each good on each route (t/min)
+        const flows = new Map();
+        for (const isl of islands) for (const c of isl.goods) for (const [rid, x] of Object.entries(c.byRoute)) {
+            const key = rid + ":" + c.good;
+            if (!flows.has(key)) flows.set(key, { route: +rid, good: c.good, from: {}, to: {} });
+            const f = flows.get(key);
+            if (x < 0) f.from[isl.aid] = -x; else f.to[isl.aid] = x;
+        }
+        return { window: { t0, t1, mins: (t1 - t0) / 60000 }, islands, routes: [...routes.values()], flows: [...flows.values()] };
+    }
+
+    const api = { build, REGION, TOBIAS_SHIP };
+    if (typeof module === "object" && module.exports) module.exports = api; else root.AnnoModel = api;
+})(typeof window !== "undefined" ? window : globalThis);

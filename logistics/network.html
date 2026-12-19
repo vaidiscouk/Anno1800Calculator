@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Anno 1800 – goods network (test)</title>
+<style>
+    body { font: 14px/1.45 system-ui, "Segoe UI", sans-serif; margin: 20px; color: #222; }
+    button, label.btn { padding: 5px 11px; margin-right: 6px; cursor: pointer; border: 1px solid #1d3b53; background: #1d3b53; color: #fff; border-radius: 4px; font: inherit; }
+    button.tab { background: #fff; color: #1d3b53; } button.tab.on { background: #1d3b53; color: #fff; }
+    #pick-file { display: none; }
+    select, input { font: inherit; padding: 4px; }
+    table { border-collapse: collapse; margin-top: 10px; }
+    td, th { border: 1px solid #ddd; padding: 3px 8px; text-align: right; white-space: nowrap; }
+    th { background: #f3f5f7; position: sticky; top: 0; }
+    td:first-child, th:first-child { text-align: left; }
+    tr.tot td { font-weight: 600; background: #fafafa; }
+    .pos { color: #2e7d32; } .neg { color: #c62828; } .dim { color: #aaa; }
+    .warn { background: #fff4e0; }
+    .ok { color: #2e7d32; font-weight: 600; } .bad { color: #c62828; font-weight: 600; }
+    .note { color: #555; max-width: 1000px; }
+    #log { background: #f6f6f6; padding: 8px; white-space: pre-wrap; font: 12px monospace; max-height: 160px; overflow: auto; }
+    ul.ship { margin: 6px 0; padding-left: 20px; }
+</style>
+</head>
+<body>
+<h2>Goods network – test (roadmap step 2)</h2>
+<p>
+    <button id="pick-folder">Choose save folder</button>
+    <button id="reconnect" style="display:none">Reconnect to folder</button>
+    <label class="btn" for="pick-file">Or pick one save file</label><input type="file" id="pick-file" accept=".a7s">
+</p>
+<div id="status"></div>
+<div id="view" style="display:none">
+    <p>
+        <button class="tab on" data-tab="good">By good</button>
+        <button class="tab" data-tab="island">By island</button>
+        &nbsp; <select id="good"></select> <select id="island" style="display:none"></select>
+        &nbsp; <label><input type="checkbox" id="hide-small" checked> hide rows under 0.1 t/min</label>
+    </p>
+    <div id="table"></div>
+    <div id="ships"></div>
+    <p class="note">All figures are tonnes per minute over the window shown (the game's own statistics window, about 110 minutes, ending at the save).
+    <b>Made</b> and <b>Used</b> are the game's statistics. <b>Routes</b> and <b>Tobias</b> are every logged ship visit in the window.
+    <b>Change</b> is the stock change over the window. <b>Not in logs</b> is what is left over:
+    + means goods arrived that no log shows, − means goods left that no log shows (or Made/Used is off).
+    Rows with a large figure there are highlighted.</p>
+</div>
+<h3>Log</h3>
+<div id="log"></div>
+
+<script src="./vendor/fflate.min.js"></script>
+<script src="../js/params.js"></script>
+<script src="./annosave.js"></script>
+<script src="./model.js"></script>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const log = m => { $("#log").textContent += new Date().toLocaleTimeString("en-GB") + "  " + m + "\n"; };
+const status = (m, cls) => $("#status").innerHTML = `<p class="${cls || ""}">${m}</p>`;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+const PNAME = new Map((window.params ? params.products : []).map(p => [p.guid, (p.locaText && p.locaText.english) || p.name]));
+const pname = g => PNAME.get(g) || "#" + g;
+const SKIP = new Set([1010017]);                  // coins
+
+let model = null, tab = "good";
+
+// ---------------- views ----------------
+const COLS = [["stock", "Stock (t)"], ["change", "Change"], ["produced", "Made"], ["consumed", "Used"],
+              ["routeIn", "Routes in"], ["routeOut", "Routes out"], ["tobiasIn", "Tobias in"], ["tobiasOut", "Tobias out"],
+              ["traderIn", "Other traders in"], ["traderOut", "Other traders out"], ["unlogged", "Not in logs"]];
+const num = (v, k) => {
+    if (k === "stock") return Math.round(v).toLocaleString("en-GB");
+    if (Math.abs(v) < 0.05) return `<span class="dim">0</span>`;
+    const s = v.toFixed(1);
+    return (k === "change" || k === "unlogged") ? `<span class="${v > 0 ? "pos" : "neg"}">${v > 0 ? "+" : ""}${s}</span>` : s;
+};
+const big = c => Math.abs(c.unlogged) > Math.max(0.5, 0.1 * (c.produced + c.consumed + c.routeIn + c.routeOut + c.tobiasIn + c.tobiasOut));
+const small = c => ["change", "produced", "consumed", "routeIn", "routeOut", "tobiasIn", "tobiasOut", "traderIn", "traderOut"].every(k => Math.abs(c[k]) < 0.1);
+
+function table(rows, firstHead, totals) {
+    const used = COLS.filter(([k]) => k === "stock" || k === "unlogged" || rows.some(r => Math.abs(r.c[k]) >= 0.05));
+    let h = `<table><tr><th>${firstHead}</th>${used.map(([, t]) => `<th>${t}</th>`).join("")}</tr>`;
+    for (const r of rows)
+        h += `<tr class="${big(r.c) ? "warn" : ""}"><td>${r.label}</td>${used.map(([k]) => `<td>${num(r.c[k], k)}</td>`).join("")}</tr>`;
+    if (totals) {
+        const t = {}; for (const [k] of used) t[k] = rows.reduce((s, r) => s + r.c[k], 0);
+        h += `<tr class="tot"><td>All islands</td>${used.map(([k]) => `<td>${num(t[k], k)}</td>`).join("")}</tr>`;
+    }
+    return h + "</table>";
+}
+
+function render() {
+    if (!model) return;
+    const hide = $("#hide-small").checked;
+    $("#good").style.display = tab === "good" ? "" : "none";
+    $("#island").style.display = tab === "island" ? "" : "none";
+    const isl = new Map(model.islands.map(i => [i.aid, i]));
+    if (tab === "good") {
+        const g = +$("#good").value;
+        const rows = [];
+        for (const i of model.islands) {
+            const c = i.goods.find(x => x.good === g);
+            if (c && !(hide && small(c) && c.stock < 1)) rows.push({ label: esc(i.name) + (i.owned ? "" : " <span class=dim>(not yours)</span>"), c });
+        }
+        rows.sort((a, b) => b.c.produced - a.c.produced || b.c.consumed - a.c.consumed);
+        $("#table").innerHTML = rows.length ? table(rows, "Island", true) : "<p>No island has this good in the window.</p>";
+        const rname = new Map(model.routes.map(r => [r.id, r.name + (r.active ? "" : " (deleted route)")]));
+        const fl = model.flows.filter(f => f.good === g);
+        const fmt = o => Object.entries(o).map(([a, x]) => `${esc(isl.get(+a) ? isl.get(+a).name : "area " + a)} ${x.toFixed(1)}`).join(", ") || "–";
+        $("#ships").innerHTML = fl.length ? `<h3>Shipments of ${esc(pname(g))} (t/min)</h3><ul class="ship">` +
+            fl.map(f => `<li><b>${esc(rname.get(f.route) || "route " + f.route)}</b>: loaded at ${fmt(f.from)} → unloaded at ${fmt(f.to)}</li>`).join("") + "</ul>" : "";
+    } else {
+        const i = isl.get(+$("#island").value);
+        const rows = i.goods.filter(c => !SKIP.has(c.good) && !(hide && small(c) && c.stock < 1))
+            .map(c => ({ label: esc(pname(c.good)), c })).sort((a, b) => a.label.localeCompare(b.label));
+        $("#table").innerHTML = `<p>${esc(i.name)}: ${Math.round(i.residents).toLocaleString("en-GB")} residents, window ${i.window.mins.toFixed(0)} min</p>` + table(rows, "Good", false);
+        $("#ships").innerHTML = "";
+    }
+}
+
+function fillPickers() {
+    const goods = new Map();
+    for (const i of model.islands) for (const c of i.goods) if (!SKIP.has(c.good)) goods.set(c.good, (goods.get(c.good) || 0) + c.produced + c.routeIn + c.tobiasIn);
+    const keepG = $("#good").value, keepI = $("#island").value;
+    $("#good").innerHTML = [...goods.keys()].sort((a, b) => pname(a).localeCompare(pname(b)))
+        .map(g => `<option value="${g}">${esc(pname(g))}</option>`).join("");
+    $("#island").innerHTML = model.islands.filter(i => i.owned && i.goods.length)
+        .sort((a, b) => a.name.localeCompare(b.name)).map(i => `<option value="${i.aid}">${esc(i.name)}</option>`).join("");
+    if (keepG && goods.has(+keepG)) $("#good").value = keepG;
+    else { const q = [...PNAME].find(([, n]) => n === "Quartz Sand"); if (q && goods.has(q[0])) $("#good").value = q[0]; }
+    if (keepI && [...$("#island").options].some(o => o.value === keepI)) $("#island").value = keepI;
+}
+
+async function load(file, why) {
+    status(`Reading ${esc(file.name)} (${why})…`);
+    try {
+        const t = performance.now();
+        const m = await AnnoModel.build(file);
+        for (const i of m.islands) for (const c of i.goods) c.unlogged = -c.gap;
+        model = m;
+        fillPickers(); render();
+        $("#view").style.display = "";
+        const end = new Date(file.lastModified);
+        status(`<b>${esc(file.name)}</b> saved ${end.toLocaleString("en-GB")} · read in ${((performance.now() - t) / 1000).toFixed(1)} s · window ${m.window.mins.toFixed(0)} min · ${m.islands.filter(i => i.owned).length} islands · ${m.routes.filter(r => r.active).length} routes`, "ok");
+        log(`${why}: ${file.name}, model built in ${((performance.now() - t) / 1000).toFixed(1)} s`);
+    } catch (e) {
+        status("Could not read the save: " + esc(e.message), "bad");
+        log("ERROR " + e.message + (e.stack ? "\n" + e.stack.split("\n").slice(0, 4).join("\n") : ""));
+    }
+}
+
+document.querySelectorAll("button.tab").forEach(b => b.onclick = () => {
+    tab = b.dataset.tab; document.querySelectorAll("button.tab").forEach(x => x.classList.toggle("on", x === b)); render();
+});
+$("#good").onchange = $("#island").onchange = $("#hide-small").onchange = render;
+
+// ---------------- folder access (same as live-test.html) ----------------
+const DB = () => new Promise((res, rej) => {
+    const q = indexedDB.open("anno-live", 1);
+    q.onupgradeneeded = () => q.result.createObjectStore("h");
+    q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+});
+async function saveHandle(h) { const db = await DB(); db.transaction("h", "readwrite").objectStore("h").put(h, "folder"); }
+async function loadHandle() {
+    const db = await DB();
+    return new Promise(res => { const r = db.transaction("h").objectStore("h").get("folder"); r.onsuccess = () => res(r.result); r.onerror = () => res(null); });
+}
+let folder = null, lastSeen = null, timer = null;
+async function isSave(f) {
+    if (f.size < 800) return false;
+    return new TextDecoder().decode(await f.slice(0, 18).arrayBuffer()) === "Resource File V2.2";
+}
+async function newestSave(dir, depth = 0, where = "") {
+    let best = null;
+    for await (const [name, h] of dir.entries()) {
+        let f = null;
+        if (h.kind === "directory" && depth < 2) f = await newestSave(h, depth + 1, where + name + "\\");
+        else if (h.kind === "file" && name.toLowerCase().endsWith(".a7s")) {
+            const c = await h.getFile();
+            if (await isSave(c)) { f = c; f.where = where; }
+        }
+        if (f && (!best || f.lastModified > best.lastModified)) best = f;
+    }
+    return best;
+}
+async function check(why) {
+    if (!folder) return;
+    const f = await newestSave(folder);
+    if (!f) { status("No .a7s saves in that folder – pick the profile folder with the Autosave files.", "bad"); return; }
+    if (lastSeen && f.name === lastSeen.name && f.lastModified === lastSeen.lastModified) return;
+    lastSeen = { name: f.name, lastModified: f.lastModified };
+    await load(f, why);
+}
+async function useFolder(h, why) {
+    folder = h; lastSeen = null;
+    $("#reconnect").style.display = "none";
+    log(`folder: ${h.name} (${why})`);
+    await check("newest save");
+    clearInterval(timer);
+    timer = setInterval(() => check("new autosave").catch(e => log("ERROR " + e.message)), 60000);
+}
+$("#pick-folder").onclick = async () => {
+    if (!window.showDirectoryPicker) { status("This browser can't open folders. Use Chrome or Edge on the PC.", "bad"); return; }
+    try { const h = await window.showDirectoryPicker({ id: "anno-saves", mode: "read" }); await saveHandle(h); await useFolder(h, "chosen"); }
+    catch (e) { if (e.name !== "AbortError") log("ERROR " + e.message); }
+};
+$("#reconnect").onclick = async () => {
+    const h = await loadHandle();
+    if (h && (await h.requestPermission({ mode: "read" })) === "granted") await useFolder(h, "reconnected");
+};
+$("#pick-file").onchange = e => { const f = e.target.files[0]; if (f) load(f, "picked file"); e.target.value = ""; };
+(async () => {
+    const h = await loadHandle().catch(() => null);
+    if (!h) { log("no folder remembered yet"); return; }
+    if ((await h.queryPermission({ mode: "read" })) === "granted") await useFolder(h, "remembered");
+    else { $("#reconnect").style.display = ""; status(`Folder <b>${esc(h.name)}</b> remembered. One click to allow it again.`); }
+})();
+window.__net = { get model() { return model; }, load };
+</script>
+</body>
+</html>
