@@ -182,7 +182,7 @@ async function readAndShow(file, why) {
         log(`${why}: ${file.name} read in ${(r.totalMs / 1000).toFixed(1)} s, ${r.islandsNamed} named islands, ${r.routes} routes`);
     } catch (e) {
         status("Could not read the save: " + e.message, "bad");
-        log("ERROR " + e.message);
+        log("ERROR " + e.message + (e.stack ? "\n" + e.stack.split("\n").slice(0, 4).join("\n") : ""));
     }
 }
 
@@ -250,7 +250,7 @@ $("#reconnect").onclick = async () => {
     if (h && (await h.requestPermission({ mode: "read" })) === "granted") await useFolder(h, "reconnected with one click");
 };
 
-$("#pick-file").onchange = e => { const f = e.target.files[0]; if (f) readAndShow(f, "picked file"); e.target.value = ""; };
+$("#pick-file").onchange = e => { const f = e.target.files[0]; window.__lastFile = f; if (f) readAndShow(f, "picked file"); e.target.value = ""; };
 
 (async () => {
     const h = await loadHandle().catch(() => null);
@@ -261,7 +261,7 @@ $("#pick-file").onchange = e => { const f = e.target.files[0]; if (f) readAndSho
     else { $("#reconnect").style.display = ""; status(`Folder <b>${esc(h.name)}</b> remembered. Chrome wants one click to allow it again.`); }
 })();
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
-window.__live = { readSave };
+window.__live = { readSave, rdaFiles, inflate, parseFileDB };
 </script>
 </body>
 </html>
