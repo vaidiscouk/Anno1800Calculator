@@ -130,16 +130,34 @@ function renderPlan(isl) {
     const name = a => esc(isl.get(a) ? isl.get(a).name : "area " + a);
     const sel = $("#route").value;
     const groups = new Map();
-    for (const L of plan) (groups.get(L.route.id) || groups.set(L.route.id, []).get(L.route.id)).push(L);
+    for (const L of plan.filter(L => L.mode === "set")) (groups.get(L.route.id) || groups.set(L.route.id, []).get(L.route.id)).push(L);
     const ids = sel === "all" ? [...groups.keys()].sort((a, b) => routeChange(groups.get(b)) - routeChange(groups.get(a))) : [+sel];
-    let h = `<p class="note">Suggested tonnes per visit for each cargo slot, so each island gets what it uses plus a top-up toward
-        about ${AnnoPlanner.DEFAULTS.bufferMin} minutes of stock, and a shared source is split by need. "Now" is the slot setting in the game.
-        Routes with the biggest changes are first.</p>`;
+    // supply runs: one route takes everything a producer makes, so full slots are fine; only check it's enough
+    const runs = plan.filter(L => L.mode === "full" && (sel === "all" || L.route.id === +sel))
+        .sort((a, b) => (b.notes.length - a.notes.length) || a.route.name.localeCompare(b.route.name));
+    let h = "";
+    if (runs.length) {
+        h += `<h3>Supply runs: keep full slots</h3><p class="note">One route takes everything the source has, so the amount doesn't matter.
+            Checked only that the source makes enough for where it goes, and the ship can carry it.</p>
+            <table><tr><th>Route</th><th>Good</th><th>From → to</th><th>Source has (t/min)</th><th>Needed</th><th>Ship can carry</th><th>Check</th></tr>`;
+        for (const L of runs) {
+            const k = L.check, bad = L.notes.length > 0;
+            h += `<tr class="${bad ? "warn" : ""}"><td>${esc(L.route.name)}</td><td>${esc(pname(L.good))}</td>` +
+                 `<td>${L.rows.filter(r => r.action === "load").map(r => name(r.aid)).join(", ")} → ${L.rows.filter(r => r.action === "unload").map(r => name(r.aid)).join(", ")}</td>` +
+                 `<td>${k.supply.toFixed(1)}</td><td>${k.needAll.toFixed(1)}</td><td>${k.shipRate == null ? "?" : k.shipRate.toFixed(1)}</td>` +
+                 `<td style="text-align:left;white-space:normal;max-width:460px">${bad ? esc(L.notes.join("; ")) : '<span class="ok">enough</span>'}</td></tr>`;
+        }
+        h += "</table>";
+    }
+    if (groups.size) h += `<h3>Shared goods: set these amounts</h3><p class="note">Here several routes take from the same warehouse
+        (or the island uses the good itself), so full slots let the first ship take everything. Suggested tonnes per visit give each
+        island what it uses plus a top-up toward about ${AnnoPlanner.DEFAULTS.bufferMin} minutes of stock, and split a short source fairly.
+        "Now" is the slot setting in the game. Routes with the biggest changes are first.</p>`;
     for (const id of ids) {
         const legs = groups.get(id); if (!legs) continue;
         const r = legs[0].route;
         const ships = r.ships.length ? r.ships.map(x => `${esc(x.name || "ship")} (${x.slots} slots)`).join(", ") : "ship not in a region right now";
-        h += `<h3>${esc(r.name)} <span class="dim">· ${ships} · slot limit ${legs[0].limit} t</span></h3>`;
+        h += `<h4>${esc(r.name)} <span class="dim">· ${ships} · slot limit ${legs[0].limit} t</span></h4>`;
         h += `<table><tr><th>Stop</th><th>Good</th><th></th><th>Now (t/visit)</th><th>Suggested</th><th>Per slot</th><th>Visit every</th><th>Why</th></tr>`;
         const rows = legs.flatMap(L => L.rows.map(x => ({ L, x }))).sort((a, b) => a.x.stop - b.x.stop || pname(a.L.good).localeCompare(pname(b.L.good)));
         for (const { L, x } of rows) {

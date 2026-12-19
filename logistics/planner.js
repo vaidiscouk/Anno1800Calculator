@@ -92,7 +92,8 @@
             // the destinations); flagged so production can be cut or another destination added
             const extra = Math.max(0, spare - asked);
             for (const L of Ls) {
-                L.source = { aid, spare, asked, factor: f, extra, stock: c.stock, sharedWith: Ls.length };
+                L.source = { aid, spare, asked, factor: f, extra, stock: c.stock, sharedWith: Ls.length,
+                             made: c.produced + c.tobiasIn + c.traderIn, routeIn: c.routeIn, localUse: c.consumed + c.tobiasOut + c.traderOut };
                 L.give = L.need * f;
             }
         }
@@ -125,11 +126,27 @@
                 if (r.perVisit > cap) notes.push(`${isl.get(r.aid).name} needs ${r.perVisit} t per visit but ${r.slots} slot(s) hold ${cap} t: add ${Math.ceil(r.perVisit / L.limit) - r.slots} slot(s) or a faster/bigger ship`);
                 r.perSlot = splitSlots(Math.min(r.perVisit, cap), r.slots, L.limit);
             }
-            if (L.source && L.source.extra > 1 && L.source.stock > 200)
+            // Amounts only matter where ships share something: a source that several routes take
+            // from, or that is also used on the island itself. A plain supply run (one route takes
+            // everything a producer makes) can stay at full slots; there we only check it is enough.
+            const S = L.source;
+            L.mode = S && (S.sharedWith > 1 || S.localUse > 0.1 || L.from.length > 1) ? "set" : "full";
+            const needAll = L.dest.reduce((t, d) => t + Math.max(0, d.use - d.own) * d.share, 0);
+            const gapS = rows.find(r => r.action === "load") && rows.find(r => r.action === "load").gap;
+            const shipRate = gapS ? rows.find(r => r.action === "load").slots * L.limit / gapS : null;
+            L.check = { needAll, supply: S ? S.made + S.routeIn - S.localUse : 0, shipRate };
+            if (L.mode === "full") {
+                notes.length = 0;
+                if (S && L.check.supply < needAll * 0.95)
+                    notes.push(`not enough: ${isl.get(S.aid).name} makes or receives ${L.check.supply.toFixed(1)} t/min, destinations use ${needAll.toFixed(1)} (short ${(needAll - L.check.supply).toFixed(1)} t/min)`);
+                if (shipRate != null && shipRate < Math.max(needAll, L.check.supply) * 0.95)
+                    notes.push(`ship can't keep up: carries at most ${shipRate.toFixed(1)} t/min (${rows.find(r => r.action === "load").slots} slots every ${gapS.toFixed(1)} min), needed ${Math.max(needAll, L.check.supply).toFixed(1)}`);
+            }
+            if (L.mode === "set" && L.source && L.source.extra > 1 && L.source.stock > 200)
                 notes.push(`${isl.get(L.source.aid).name} has ${L.source.extra.toFixed(1)} t/min more than all its routes need: its stock will grow (cut production or add a destination)`);
-            if (L.source && L.source.factor < 0.999)
+            if (L.mode === "set" && L.source && L.source.factor < 0.999)
                 notes.push(`${isl.get(L.source.aid).name} can spare ${L.source.spare.toFixed(1)} t/min but ${L.source.sharedWith} route(s) ask ${L.source.asked.toFixed(1)}: every route gets ${(L.source.factor * 100).toFixed(0)} %`);
-            out.push({ route: L.route, good: L.good, limit: L.limit, rows, need: L.need, give: L.give, source: L.source, notes });
+            out.push({ route: L.route, good: L.good, limit: L.limit, rows, need: L.need, give: L.give, source: L.source, notes, mode: L.mode, check: L.check });
         }
         return out;
     }
