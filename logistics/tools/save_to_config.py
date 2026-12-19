@@ -60,12 +60,14 @@ def read_save(src):
                 slots_used = max(slots_used, sum(1 for g in (gi.children if gi else []) if g.first("IsLoading") is None))
             route_defs[rid] = {"stops": stops, "slots_used": slots_used}
     ships = []
+    maps = {}
 
     islands = {}                                   # area id -> dict
     for _, t in pairs(mg.first("GameSessions")):
         sguid = i32(t.first("SessionDesc").first("SessionGUID").value)
         sess = parse_filedb(t.first("SessionData").first("BinaryData").value)
         gsm = sess.first("GameSessionManager")
+        maps[sguid] = read_map(gsm)
         for ak, area in pairs(gsm.first("AreaInfo")):
             aid = u16(ak.value)
             weo, own = area.first("WasEverOwned"), area.first("Owner")
@@ -111,7 +113,65 @@ def read_save(src):
                 if g in FACTORY_GUIDS and f7 is not None and f7.first("CurrentProductivity") is not None:
                     isl["prod_sum"][g] += f32(f7.first("CurrentProductivity").value)
                     isl["prod_n"][g] += 1
-    return islands, names, route_defs, ships
+    return islands, names, route_defs, ships, maps
+
+# ---------- map ----------
+# MapTemplate/TemplateElement: island map file + Position = the island's corner (x, z) in
+# game units. The save has no island outline, so the size comes from the size class in
+# the file name (l / m / s / third party); owned islands also get the real extent of
+# their buildings.
+SIZE = {"l": 320, "m": 256, "s": 128, "3rdparty": 176}
+
+def read_map(gsm):
+    mt = gsm.first("MapTemplate")
+    out = {"size": None, "islands": [], "ship_positions": []}
+    if mt is None:
+        return out
+    sz = mt.first("Size")
+    out["size"] = list(struct.unpack("<ii", sz.value[:8])) if sz is not None else [2048, 2048]
+    pa = mt.first("PlayableArea")
+    out["playable"] = list(struct.unpack("<iiii", pa.value[:16])) if pa is not None else None
+    for te in mt.children:
+        if te.name != "TemplateElement":
+            continue
+        el = te.first("Element")
+        fp = el.first("MapFilePath") if el is not None else None
+        if fp is None or el.first("Position") is None:
+            continue
+        path = fp.value.decode("utf-16-le", "replace").rstrip("\x00")
+        fname = path.split("/")[-1]
+        m = re.search(r"_(l|m|s|d|3rdparty)\d*_", fname + "_") or re.search(r"_(l|m|s|d|3rdparty)", fname)
+        cls = m.group(1) if m else "m"
+        if cls == "d":
+            continue                                   # decoration rocks
+        x, z = struct.unpack("<ii", el.first("Position").value[:8])
+        w = SIZE.get(cls, 224)
+        out["islands"].append({"x": x, "z": z, "w": w, "h": w, "cls": cls,
+                               "third_party": cls == "3rdparty" or "3rdparty" in fname})
+    # building extents per area
+    ext = {}
+    for am in gsm.first("AreaManagers").children:
+        m = re.match(r"AreaManager_(\d+)", am.name)
+        aom = am.first("AreaObjectManager")
+        objs = aom and aom.first("GameObject") and aom.first("GameObject").first("objects")
+        if not m or not objs:
+            continue
+        xs, zs = [], []
+        for o in objs.children:
+            p = o.first("Position") if o.name == "t1" else None
+            if p is not None and p.value and len(p.value) >= 12:
+                x, _, z = struct.unpack("<fff", p.value[:12])
+                xs.append(x); zs.append(z)
+                if (o.first("Walking") is not None or o.first("PropertyTradeRouteVehicle") is not None) and o.first("ItemContainer") is not None:
+                    nm = o.first("Nameable") and o.first("Nameable").first("VehicleName")
+                    pid = o.first("ParticipantID")
+                    mine = pid is not None and (pid.first("id") is None or pid.first("id").value == b"\0\0")
+                    if mine and nm is not None:
+                        out["ship_positions"].append({"name": nm.value.decode("utf-16-le"), "x": round(x), "z": round(z)})
+        if xs and m.group(1) != "2" and len(xs) > 0:
+            ext[int(m.group(1))] = [min(xs), min(zs), max(xs), max(zs)]
+    out["area_extent"] = {str(k): [round(v) for v in e] for k, e in ext.items()}
+    return out
 
 # Ship types by save GUID. Slot counts come from the save; tonnes per slot follow the
 # "[Gameplay] Ship Capacity" mod in your mods folder (vanilla is 50 t per slot).
@@ -151,7 +211,7 @@ def read_ships(am, sguid):
                     "route": i32(rid.value) if rid is not None else None})
     return out
 
-def logistics_data(islands, names, route_defs, ships, flow_list):
+def logistics_data(islands, names, route_defs, ships, flow_list, maps):
     def iname(aid):
         return islands[aid].get("final_name") or islands[aid]["name"] if aid in islands else f"island {aid}"
     # round trip = shortest average gap between visits at any stop of the route
@@ -174,7 +234,26 @@ def logistics_data(islands, names, route_defs, ships, flow_list):
                        "flows": [{"good": goods.get(f["good"], str(f["good"])), "guid": f["good"],
                                   "from": iname(f["from"]), "to": iname(f["to"]),
                                   "t_per_min": round(f["tpm"], 2)} for f in legs]})
+    for sg, mp in maps.items():
+        mp["owned"] = []
+        for aid, isl in islands.items():
+            if isl["session"] != sg or "final_name" not in isl:
+                continue
+            e = mp.get("area_extent", {}).get(str(aid))
+            if not e:
+                continue
+            cx, cz = (e[0] + e[2]) / 2, (e[1] + e[3]) / 2
+            best = None
+            for k, t in enumerate(mp["islands"]):
+                if t["x"] - 32 <= cx <= t["x"] + t["w"] + 32 and t["z"] - 32 <= cz <= t["z"] + t["h"] + 32:
+                    d = (t["x"] + t["w"] / 2 - cx) ** 2 + (t["z"] + t["h"] / 2 - cz) ** 2
+                    if best is None or d < best[0]:
+                        best = (d, k)
+            mp["owned"].append({"name": isl["final_name"], "area": aid, "extent": e,
+                                "template": best[1] if best else None})
+        mp.pop("area_extent", None)
     return {"generated_from": "", "ships": ships, "routes": routes,
+            "maps": {str(k): v for k, v in maps.items()},
             "sessions": {str(k): v["locaText"]["english"] for k, v in SESSIONS.items()}}
 
 def flows(islands, names):
@@ -253,10 +332,10 @@ def build_config(islands, flow_list, base):
 if __name__ == "__main__":
     save, base_cfg, out = sys.argv[1], sys.argv[2], sys.argv[3]
     base = json.load(open(base_cfg, encoding="utf-8"))
-    islands, names, route_defs, ships = read_save(save)
+    islands, names, route_defs, ships, maps = read_save(save)
     fl = flows(islands, names)
     cfg, routes = build_config(islands, fl, base)
-    lg = logistics_data(islands, names, route_defs, ships, fl)
+    lg = logistics_data(islands, names, route_defs, ships, fl, maps)
     lg["generated_from"] = os.path.basename(save)
     cfg["logistics"] = json.dumps(lg)     # read by logistics/logistics.js (Ships tab)
     print(f"{len(ships)} ships, {len(lg['routes'])} routes in the logistics data")

@@ -210,17 +210,8 @@
         if (current && regions.includes(current)) sel.val(current);
         const region = sel.val();
 
-        const routes = L.routes.map(r => {
-            const ships = L.ships.filter(s => s.route === r.id);
-            const capacity = ships.reduce((a, s) => a + (s.capacity || 0), 0);
-            const carried = r.flows.reduce((a, f) => a + f.t_per_min, 0);
-            const perTrip = r.round_trip_min ? carried * r.round_trip_min : null;
-            const flows = r.flows.map(f => ({ ...f, destBalance: islandBalance(f.to, f.guid) }));
-            const reg = ships.length ? regionOf(ships[0].session) : (r.stops[0] || "").split(" ")[0];
-            const x = { ...r, ships, capacity, carried, perTrip, load: perTrip != null && capacity ? perTrip / capacity : null, flows, region: reg };
-            x.sugg = suggestion(x);
-            return x;
-        }).filter(r => r.region === region || !r.ships.length);
+        const routes = routeRows(L).filter(r => r.region === region || !r.ships.length);
+
 
         const order = { danger: 0, warning: 1, info: 2, secondary: 3, success: 4 };
         routes.sort((a, b) => order[a.sugg[0]] - order[b.sugg[0]] || (b.load || 0) - (a.load || 0));
@@ -248,6 +239,97 @@
         body.html(html);
     }
 
+    function routeRows(L) {
+        const regionOf = g => L.sessions[String(g)] || String(g);
+        return L.routes.map(r => {
+            const ships = L.ships.filter(s => s.route === r.id);
+            const capacity = ships.reduce((a, s) => a + (s.capacity || 0), 0);
+            const carried = r.flows.reduce((a, f) => a + f.t_per_min, 0);
+            const perTrip = r.round_trip_min ? carried * r.round_trip_min : null;
+            const flows = r.flows.map(f => ({ ...f, destBalance: islandBalance(f.to, f.guid) }));
+            const reg = ships.length ? regionOf(ships[0].session) : (r.stops[0] || "").split(" ")[0];
+            const x = { ...r, ships, capacity, carried, perTrip, load: perTrip != null && capacity ? perTrip / capacity : null, flows, region: reg };
+            x.sugg = suggestion(x);
+            return x;
+        });
+    }
+
+    // ---------- map ----------
+    const COLORS = { danger: "#d9534f", warning: "#f0ad4e", info: "#5bc0de", secondary: "#999", success: "#5cb85c" };
+
+    function renderMap() {
+        const L = logisticsData();
+        const body = $("#logistics-map-body");
+        if (!L || !L.maps) { body.html("<p>No map data. Import a config made by the newest save_to_config.py.</p>"); return; }
+        const sel = $("#logistics-map-region");
+        const current = sel.val();
+        sel.empty();
+        for (const g of Object.keys(L.maps)) if (L.maps[g].owned && L.maps[g].owned.length)
+            sel.append(`<option value="${g}">${esc(L.sessions[g] || g)}</option>`);
+        if (current && L.maps[current]) sel.val(current);
+        const g = sel.val();
+        const M = L.maps[g];
+        if (!M) { body.html("<p>No owned islands in any region.</p>"); return; }
+        const flip = $("#logistics-map-flip").prop("checked");
+        const W = M.size[0], H = M.size[1];
+        const Y = z => flip ? z : H - z;          // north up by default
+        const owned = new Map();                  // template index -> island name
+        const centre = new Map();                 // island name -> [x, y]
+        for (const o of M.owned) {
+            const t = o.template != null ? M.islands[o.template] : null;
+            const e = o.extent;
+            const cx = t ? t.x + t.w / 2 : (e[0] + e[2]) / 2;
+            const cz = t ? t.z + t.h / 2 : (e[1] + e[3]) / 2;
+            centre.set(o.name, [cx, Y(cz)]);
+            if (o.template != null) owned.set(o.template, o.name);
+        }
+        let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-height:75vh;background:#1d3b53;border-radius:6px">`;
+        if (M.playable) {
+            const [x0, z0, x1, z1] = M.playable;
+            svg += `<rect x="${x0}" y="${Math.min(Y(z0), Y(z1))}" width="${x1 - x0}" height="${Math.abs(z1 - z0)}" fill="none" stroke="#3d6584" stroke-dasharray="12 8"/>`;
+        }
+        M.islands.forEach((t, k) => {
+            const mine = owned.get(k);
+            const fill = mine ? "#c9b27c" : (t.third_party ? "#8a7a9a" : "#5d6b4f");
+            svg += `<rect x="${t.x}" y="${Y(t.z + t.h)}" width="${t.w}" height="${t.h}" rx="40" fill="${fill}" opacity="${mine ? 0.95 : 0.55}">
+                    <title>${esc(mine || (t.third_party ? "Third party" : "Island (not yours)"))}</title></rect>`;
+        });
+        // routes
+        const rows = routeRows(L).filter(r => r.stops.some(n => centre.has(n)));
+        for (const r of rows) {
+            const pts = r.stops.filter(n => centre.has(n)).map(n => centre.get(n));
+            if (pts.length < 2) continue;
+            const col = COLORS[r.sugg[0]] || "#fff";
+            const w = Math.max(3, Math.min(18, (r.carried || 0) / 3));
+            const d = pts.map((p, i) => (i ? "L" : "M") + p[0] + " " + p[1]).join(" ") + (pts.length > 2 ? " Z" : "");
+            const tip = `${r.name}\n${r.ships.map(s => s.name + " (" + s.type + ")").join(", ") || "no ship"}\n` +
+                `${fmt(r.carried)} t/min` + (r.load != null ? `, load ${fmt(100 * r.load, 0)}%` : "") + `\n${r.sugg[1]}`;
+            svg += `<path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" stroke-opacity="0.8" stroke-linecap="round"><title>${esc(tip)}</title></path>`;
+        }
+        // cross-region routes: mark the island
+        const cross = routeRows(L).filter(r => r.stops.some(n => centre.has(n)) && r.stops.some(n => !centre.has(n)));
+        for (const r of cross) {
+            const n = r.stops.find(n => centre.has(n));
+            const [x, y] = centre.get(n);
+            svg += `<circle cx="${x + 70}" cy="${y - 70}" r="18" fill="none" stroke="#fff" stroke-width="5"><title>${esc(r.name + " (to/from another region): " + r.stops.join(" → "))}</title></circle>`;
+        }
+        // ships
+        for (const s of M.ship_positions || []) {
+            const sh = L.ships.find(x => x.name === s.name && String(x.session) === String(g));
+            const idle = sh && sh.route == null;
+            svg += `<circle cx="${s.x}" cy="${Y(s.z)}" r="${idle ? 14 : 10}" fill="${idle ? "#ffeb3b" : "#fff"}" stroke="#000" stroke-width="3">
+                    <title>${esc(s.name + (sh ? " (" + sh.type + ")" : "") + (idle ? ": idle" : ""))}</title></circle>`;
+        }
+        // labels on top
+        for (const [n, [x, y]] of centre) {
+            svg += `<text x="${x}" y="${y}" text-anchor="middle" font-size="48" font-weight="bold" fill="#111" stroke="#fff" stroke-width="10" paint-order="stroke">${esc(n.replace(/^\w\w /, ""))}</text>`;
+        }
+        svg += "</svg>";
+        body.html(`<p class="small text-muted">Islands at their real map positions (size from the island's size class). Lines are your routes:
+            colour = suggestion (red problem, orange running full, blue info, green OK), thickness = tonnes per minute. White ring = a route to another region.
+            White dots = ships at the moment of the save, yellow = idle. Hover anything for details. If the map looks mirrored, tick "flip".</p>` + svg);
+    }
+
     // ---------- UI ----------
     function modal(id, title, controls) {
         return `<div id="${id}" class="modal fade" role="dialog" tabindex="-1" aria-hidden="true">
@@ -269,9 +351,15 @@
 
         $("#logistics-totals-dialog").on("show.bs.modal", renderTotals);
         $("#logistics-region-select, #logistics-totals-all").on("change", renderTotals);
+        $("body").append(modal("logistics-map-dialog", "Map",
+            `<select id="logistics-map-region" class="custom-select custom-select-sm mr-2"></select>
+             <label class="small"><input type="checkbox" id="logistics-map-flip" class="mr-1">flip</label>`));
+        $("#logistics-map-dialog-body-wrap").attr("id", "logistics-map-body");
+        $("#logistics-map-dialog").on("show.bs.modal", renderMap);
+        $("#logistics-map-region, #logistics-map-flip").on("change", renderMap);
         $("#logistics-ships-dialog").on("show.bs.modal", renderShips);
         $("#logistics-ships-region").on("change", renderShips);
-        window.logistics = { regionTotals, renderTotals, renderShips, goodsOf };
+        window.logistics = { regionTotals, renderTotals, renderShips, renderMap, routeRows, goodsOf };
         console.log("[logistics] add-on ready");
     }
 
