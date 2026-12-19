@@ -36,6 +36,7 @@
         <button class="tab" data-tab="island">By island</button>
         <button class="tab" data-tab="plan">Load plan</button>
         <button class="tab" data-tab="prod">Production</button>
+        <button class="tab" data-tab="ships">Ships</button>
         &nbsp; <select id="good"></select> <select id="island" style="display:none"></select> <select id="route" style="display:none"></select>
         &nbsp; <label><input type="checkbox" id="hide-small" checked> hide rows under 0.1 t/min</label>
     </p>
@@ -56,6 +57,8 @@
 <script src="./model.js"></script>
 <script src="./planner.js"></script>
 <script src="./production.js"></script>
+<script src="./ships.js"></script>
+<script src="./shipchoice.js"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -67,7 +70,7 @@ const PNAME = new Map((window.params ? params.products : []).map(p => [p.guid, (
 const pname = g => PNAME.get(g) || "#" + g;
 const SKIP = new Set([1010017]);                  // coins
 
-let model = null, tab = "good", plan = null, prod = null;
+let model = null, tab = "good", plan = null, prod = null, shipPlan = null;
 
 // ---------------- views ----------------
 const COLS = [["stock", "Stock (t)"], ["change", "Change"], ["produced", "Made"], ["consumed", "Used"],
@@ -100,10 +103,11 @@ function render() {
     $("#good").style.display = tab === "good" ? "" : "none";
     $("#island").style.display = tab === "island" ? "" : "none";
     $("#route").style.display = tab === "plan" ? "" : "none";
-    $("#hide-small").parentElement.style.display = tab === "plan" || tab === "prod" ? "none" : "";
+    $("#hide-small").parentElement.style.display = ["plan", "prod", "ships"].includes(tab) ? "none" : "";
     const isl = new Map(model.islands.map(i => [i.aid, i]));
     if (tab === "plan") return renderPlan(isl);
     if (tab === "prod") return renderProd();
+    if (tab === "ships") return renderShips();
     if (tab === "good") {
         const g = +$("#good").value;
         const rows = [];
@@ -230,6 +234,33 @@ function renderProd() {
     $("#table").innerHTML = h + "</table>"; $("#ships").innerHTML = "";
 }
 
+// ---------------- ship choice ----------------
+function renderShips() {
+    const SH = AnnoShips.SHIPS;
+    const shipsTxt = list => { const c = {}; for (const s of list) { const n = SH[s.guid] ? SH[s.guid].name : "#" + s.guid; c[n] = (c[n] || 0) + 1; }
+                               return Object.entries(c).map(([n, k]) => (k > 1 ? k + "× " : "") + n).join(" + ") || "none in a region now"; };
+    let h = `<p class="note">For each route: what it has to carry (from the load plan), the ship(s) on it now, and the cheapest ship type
+        and count by upkeep that carries it with 20 % to spare. Current ships are judged on their measured round trip (items included);
+        other types are scaled by speed, and airships use the straight line between stops. Routes between regions are not sized yet.
+        Routes that can't keep up come first, then the biggest upkeep savings.</p>
+        <table><tr><th>Route</th><th>Must carry (t/min)</th><th>Goods</th><th>Now</th><th>Upkeep now</th><th>Carries now (t/min)</th><th>Round trip</th>
+        <th>Cheapest that does it</th><th>Upkeep</th><th>Saving</th><th>Other options</th></tr>`;
+    for (const r of shipPlan) {
+        const b = r.best;
+        const opt = r.options.slice(1).map(o => `${o.n}× ${esc(o.name)} (${o.upkeep})`).join(", ");
+        h += `<tr class="${r.short ? "warn" : ""}"><td>${esc(r.route.name)}</td><td>${r.needT.toFixed(1)}</td><td>${r.goods}</td>` +
+             `<td style="text-align:left">${esc(shipsTxt(r.current.ships))}</td><td>${r.current.upkeep}</td><td>${r.current.capacity.toFixed(1)}</td>` +
+             `<td>${r.current.roundTrip.toFixed(1)} min</td>` +
+             (b ? `<td style="text-align:left"><b>${b.n}× ${esc(b.name)}</b>${b.measured ? "" : ` <span class="dim">(~${b.roundTrip.toFixed(1)} min trip)</span>`}</td><td>${b.upkeep}</td>` +
+                  `<td>${r.saving > 0 ? `<span class="pos">${r.saving}</span>` : r.saving < 0 ? `<span class="neg">${r.saving}</span>` : `<span class="dim">0</span>`}</td>`
+                : `<td colspan="3" class="dim">${r.betweenRegions ? "between regions: not sized yet" : "no option fits"}</td>`) +
+             `<td style="text-align:left;white-space:normal;max-width:300px">${opt}</td></tr>`;
+    }
+    const tot = shipPlan.reduce((s, r) => s + Math.max(0, r.saving), 0);
+    $("#table").innerHTML = `<p><b>Possible upkeep saving: ${tot.toLocaleString("en-GB")}</b> (sum of positive savings)</p>` + h + "</table>";
+    $("#ships").innerHTML = "";
+}
+
 function fillPickers() {
     const goods = new Map();
     for (const i of model.islands) for (const c of i.goods) if (!SKIP.has(c.good)) goods.set(c.good, (goods.get(c.good) || 0) + c.produced + c.routeIn + c.tobiasIn);
@@ -257,6 +288,7 @@ async function load(file, why) {
         model = m;
         plan = AnnoPlanner.plan(m);
         prod = window.params ? AnnoProduction.check(m, params) : [];
+        shipPlan = AnnoShipChoice.choose(m, plan);
         fillPickers(); render();
         $("#view").style.display = "";
         const end = new Date(file.lastModified);
