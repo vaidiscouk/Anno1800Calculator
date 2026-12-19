@@ -61,7 +61,7 @@
                     const w = where[0];
                     const n = Math.ceil(need / w.perBuilding);
                     r.advice.push({ kind: "add", n, factory: w.factory, island: w.island, aid: w.aid, perBuilding: w.perBuilding, productivity: w.productivity,
-                                    inputs: (w.factory.inputs || []).map(x => ({ good: x.Product, perMin: n * w.factory.tpmin * Math.max(1, w.productivity || 0) * x.Amount })) });
+                                    inputs: (w.factory.inputs || []).filter(x => typeof x.Amount === "number").map(x => ({ good: x.Product, perMin: n * w.factory.tpmin * Math.max(1, w.productivity || 0) * x.Amount })) });
                 } else {
                     r.advice.push({ kind: "none", options: (makers.get(t.good) || []).filter(f => / /.test(f.name || "")) });
                 }
