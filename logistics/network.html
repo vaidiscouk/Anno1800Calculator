@@ -313,6 +313,15 @@ function renderHubs() {
         <tr><td>${esc(hubNet.direct.name)}</td><td>${hubNet.direct.routes}</td><td>${Math.round(hubNet.direct.tonmin)}</td><td></td></tr>
         <tr><td><b>${esc(hubNet.viaHub.name)}</b></td><td><b>${hubNet.viaHub.routes}</b></td><td>${Math.round(hubNet.viaHub.tonmin)}</td>
         <td style="text-align:left">${hubNet.hubs.map(x => esc(x.name)).join(", ")}</td></tr></table>
+        <p>Hubs (pick your own; the choice is remembered in this browser):</p><table><tr><th>Region</th><th>Hub</th><th>Ship calls per hour</th><th>Loading piers now</th></tr>` +
+        [...hubNet.byRegion].map(([sg, list]) => {
+            const hi = hubNet.hubInfo.find(x => x.island.sguid === sg);
+            const opts = list.slice().sort((a, b) => a.name.localeCompare(b.name)).map(i => `<option value="${i.aid}" ${hi && hi.island.aid === i.aid ? "selected" : ""}>${esc(i.name)}</option>`).join("");
+            return `<tr><td>${REG_LABEL[list[0].region] || list[0].region}</td><td><select data-hub="${sg}">${opts}</select></td>` +
+                   `<td>${hi ? Math.round(hi.calls) : ""}</td><td>${hi ? hi.piers : ""}</td></tr>`;
+        }).join("") + `</table><p class="note">Ship calls assume about 300 t per call (a full Clipper is 4 × 75 t). More calls than one berth can take
+        means building extra loading piers at that hub; the pier count comes from the save.</p>`;
+    h += `
         <p>Busiest hub links: ${hubNet.viaHub.links.slice().sort((a, b) => b.flow - a.flow).slice(0, 6).map(l => `${esc(l.from.name)} → ${esc(l.to.name)} ${l.flow.toFixed(0)} t/min (${l.goods.size} goods)`).join("; ")}</p>`;
     h += `<h3>${esc(pname(g))}</h3>`;
     if (!r.options.length) { $("#table").innerHTML = h + "<p>Not made and used on different islands, nothing to compare.</p>"; $("#ships").innerHTML = ""; return; }
@@ -328,7 +337,14 @@ function renderHubs() {
     const crossL = show.legs.filter(l => l.from.region !== l.to.region);
     if (crossL.length) h += `<p>Between regions: ${crossL.map(l => `${esc(l.from.name)} → ${esc(l.to.name)} ${l.flow.toFixed(1)} t/min`).join("; ")}</p>`;
     $("#table").innerHTML = h; $("#ships").innerHTML = "";
+    document.querySelectorAll("select[data-hub]").forEach(sel => sel.onchange = () => {
+        hubChoice[sel.dataset.hub] = +sel.value;
+        try { localStorage.setItem("anno-hubs", JSON.stringify(hubChoice)); } catch (e) {}
+        hubNet = AnnoHub.network(model, { hubs: hubChoice }); renderHubs();
+    });
 }
+let hubChoice = {};
+try { hubChoice = JSON.parse(localStorage.getItem("anno-hubs") || "{}"); } catch (e) {}
 
 function fillPickers() {
     const goods = new Map();
@@ -358,7 +374,7 @@ async function load(file, why) {
         plan = AnnoPlanner.plan(m);
         prod = window.params ? AnnoProduction.check(m, params) : [];
         shipPlan = AnnoShipChoice.choose(m, plan);
-        hubNet = AnnoHub.network(m);
+        hubNet = AnnoHub.network(m, { hubs: hubChoice });
         fillPickers(); render();
         $("#view").style.display = "";
         const end = new Date(file.lastModified);

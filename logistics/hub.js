@@ -149,10 +149,11 @@
             return { name, links: [...links.values()], routes: links.size, tonmin };
         };
         const direct = scen("Direct from nearest makers", r => (r.options.find(o => o.name.startsWith("Direct")) || { legs: [] }).legs);
-        const hubs = new Map();                    // region -> hub: the island that uses or passes on the most goods
+        const hubs = new Map();                    // region -> hub: your choice, or the island that uses or passes on the most goods
         for (const [sg, list] of byReg) {
-            let best = null, bv = -1;
-            for (const i of list) { const v = i.goods.reduce((s, c) => s + c.consumed + c.routeIn, 0); if (v > bv) { bv = v; best = i; } }
+            const chosen = opt.hubs && opt.hubs[sg] && list.find(i => i.aid === +opt.hubs[sg]);
+            let best = chosen || null, bv = -1;
+            if (!best) for (const i of list) { const v = i.goods.reduce((s, c) => s + c.consumed + c.routeIn, 0); if (v > bv) { bv = v; best = i; } }
             hubs.set(sg, best);
         }
         const viaHub = scen("One hub per region", r => {
@@ -164,7 +165,12 @@
             }
             return legs;
         });
-        return { goods: per.length, direct, viaHub, hubs: [...hubs.values()] };
+        // ship calls per hour at each hub (a call moves about LOAD t; load and unload counted once each)
+        const LOAD = opt.loadPerCall || 300;
+        const calls = new Map();
+        for (const l of viaHub.links) for (const end of [l.from, l.to]) calls.set(end.aid, (calls.get(end.aid) || 0) + l.flow * 60 / LOAD);
+        const hubInfo = [...hubs.values()].map(h => ({ island: h, calls: calls.get(h.aid) || 0, piers: h.piers || 0 }));
+        return { goods: per.length, direct, viaHub, hubs: [...hubs.values()], hubInfo, byRegion: byReg };
     }
 
     const api = { compare, network };

@@ -17,7 +17,9 @@
     const { first, all, pairs, i32, u16, i64, f32, utf16 } = A;
 
     const REGION = { 180023: "OW", 180025: "NW", 110934: "CT", 180045: "AR", 112132: "EN" };
-    const TOBIAS_SHIP = 132706;                         // Captain Tobias' ship, seen only at Docklands
+    const TOBIAS_SHIP = 132706;
+    // loading piers (assets.xml HarborLandingStage7): Old World, New World, Arctic, Enbesa, and the high-tech piers
+    const PIERS = new Set([100519, 101344, 116030, 117871, 125028, 125191, 125192, 125193]);                         // Captain Tobias' ship, seen only at Docklands
 
     const flatMap = (n, float) => {                     // alternating key/value attributes
         const out = new Map(), c = n && n.c ? n.c : [];
@@ -117,6 +119,7 @@
         const ships = [];
         const maps = new Map();                         // sguid -> { islands (templates), centres (area id -> x,z) }
         const buildings = new Map();                    // aid -> Map(guid -> { n, prodSum, prodN })
+        const piers = new Map();                        // aid -> number of loading piers
         const r = await A.readSave(file, (sguid, sroot) => {
             // island templates on this region's map (every island, owned or not): corner position + size class
             const mt = first(sroot, "GameSessionManager", "MapTemplate");
@@ -148,6 +151,10 @@
                     if (am_id && p && p.v && p.v.byteLength >= 12 && !first(o, "Walking")) {
                         const d = new DataView(p.v.buffer, p.v.byteOffset, 12);
                         sx += d.getFloat32(0, true); sz += d.getFloat32(8, true); sn++;
+                    }
+                    if (am_id) {                                    // loading piers (game data: harbour pier buildings)
+                        const g0 = i32(first(o, "guid") && first(o, "guid").v);
+                        if (PIERS.has(g0)) piers.set(am_id, (piers.get(am_id) || 0) + 1);
                     }
                     if (opt.factories && am_id) {
                         const g = i32(first(o, "guid") && first(o, "guid").v);
@@ -220,6 +227,7 @@
                 }
             }
         }
+        for (const i of model.islands) i.piers = piers.get(i.aid) || 0;
         for (const i of model.islands) {
             const m = buildings.get(i.aid);
             i.buildings = m ? [...m].map(([guid, b]) => ({ guid, n: b.n, productivity: b.prodN ? b.prodSum / b.prodN : null })) : [];
