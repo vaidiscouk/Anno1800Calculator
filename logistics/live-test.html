@@ -189,12 +189,22 @@ async function loadHandle() {
 
 let folder = null, lastSeen = null, timer = null;
 
-async function newestSave(dir) {
+// Looks in the chosen folder and up to 2 levels of subfolders (so the account folder works too),
+// and only counts real saves: .a7s files that start with the RDA V2.2 header.
+async function isSave(f) {
+    if (f.size < 800) return false;
+    return new TextDecoder().decode(await f.slice(0, 18).arrayBuffer()) === "Resource File V2.2";
+}
+async function newestSave(dir, depth = 0, where = "") {
     let best = null;
     for await (const [name, h] of dir.entries()) {
-        if (h.kind !== "file" || !name.toLowerCase().endsWith(".a7s")) continue;
-        const f = await h.getFile();
-        if (!best || f.lastModified > best.lastModified) best = f;
+        let f = null;
+        if (h.kind === "directory" && depth < 2) f = await newestSave(h, depth + 1, where + name + "\\");
+        else if (h.kind === "file" && name.toLowerCase().endsWith(".a7s")) {
+            const c = await h.getFile();
+            if (await isSave(c)) { f = c; f.where = where; }
+        }
+        if (f && (!best || f.lastModified > best.lastModified)) best = f;
     }
     return best;
 }
@@ -208,6 +218,7 @@ async function check(why) {
         return;
     }
     lastSeen = { name: f.name, lastModified: f.lastModified };
+    if (f.where) log(`newest save: ${f.where}${f.name}`);
     await readAndShow(f, why);
 }
 
