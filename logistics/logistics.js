@@ -91,7 +91,7 @@
         const fl = flows.get(island);
         if (fl) for (const [g, x] of fl) {
             const e = map.get(g) || (() => {
-                const p = window.view.assetsMap.get(g);
+                const p = (island.assetsMap || window.view.assetsMap).get(g);
                 return p ? entry(p) : null;
             })();
             if (!e) continue;
@@ -333,16 +333,25 @@
     }
 
     // ---------- island statistics ----------
-    function assetName(guid) {
-        const a = window.view.assetsMap.get(Number(guid));
+    // each island has its own asset map; the global one only holds a few shared assets
+    function asset(guid, isl) {
+        const isls = isl ? [isl] : islands();
+        for (const i of isls) {
+            const a = i.assetsMap && i.assetsMap.get(Number(guid));
+            if (a) return a;
+        }
+        return null;
+    }
+    function assetName(guid, isl) {
+        const a = asset(guid, isl);
         return a ? u(a.name) : "#" + guid;
     }
-    function assetIcon(guid) {
-        const a = window.view.assetsMap.get(Number(guid));
+    function assetIcon(guid, isl) {
+        const a = asset(guid, isl);
         return a && a.icon ? `<img src="${esc(a.icon)}" style="height:1.3em"> ` : "";
     }
     const minutesLeft = st => (st && st[1] != null && st[1] < -0.05) ? st[0] / -st[1] : null;
-    const fmtMin = m => m == null ? "–" : (m < 60 ? fmt(m, 0) + " min" : fmt(m / 60, 1) + " h");
+    const fmtMin = m => m == null ? "–" : (m < 1 ? "empty" : (m < 60 ? fmt(m, 0) + " min" : fmt(m / 60, 1) + " h"));
 
     function islandRows() {
         const L = logisticsData() || {};
@@ -361,7 +370,7 @@
             }
             if (st) for (const [g, v] of Object.entries(st.stock)) {
                 const m = minutesLeft(v);
-                if (m != null && m < 120) falling.push([m, assetName(g)]);
+                if (m != null && m < 120) falling.push([m, assetName(g, isl)]);
             }
             short.sort((a, b) => a[0] - b[0]);
             falling.sort((a, b) => a[0] - b[0]);
@@ -417,12 +426,12 @@
             const e = goods.get(Number(g)) || { production: 0, demand: 0, inSame: 0, inOther: 0, outSame: 0, outOther: 0 };
             const stock = st.stock[g];
             const routesIn = e.inSame + e.inOther, routesOut = e.outSame + e.outOther;
-            return { g, name: e.name || assetName(g), stock: stock ? stock[0] : null, change: stock ? stock[1] : null,
+            return { g, name: e.name || assetName(g, r.isl), stock: stock ? stock[0] : null, change: stock ? stock[1] : null,
                      left: minutesLeft(stock), actual: st.actual[g] || 0, cap: e.production, demand: e.demand,
                      routesIn, routesOut, net: e.production - e.demand + routesIn - routesOut };
         }).filter(x => x.stock || x.actual || x.cap > 0.01 || x.demand > 0.01 || x.routesIn || x.routesOut)
           .sort((a, b) => (a.left == null) - (b.left == null) || (a.left || 0) - (b.left || 0) || a.net - b.net);
-        const tiers = Object.entries(st.residents).map(([g, n]) => `${esc(assetName(g))} ${fmt(n, 0)}`).join(", ");
+        const tiers = Object.entries(st.residents).map(([g, n]) => `${esc(assetName(g, r.isl))} ${fmt(n, 0)}`).join(", ");
         let html = `<p><a href="#" id="logistics-islands-back">&larr; all islands</a></p>
             <h5>${esc(name)} <small class="text-muted">${esc(r.region)}</small></h5>
             <p class="small">Residents: ${tiers || "–"}${st.window_min ? ` · stock change measured over the save's last ${fmt(st.window_min, 0)} min` : ""}</p>
@@ -434,7 +443,7 @@
         for (const x of rows) {
             const cls = x.left != null && x.left < 120 ? "table-danger" : (x.net < -0.05 ? "table-warning" : "");
             const gap = x.cap > 0.5 && x.actual < 0.8 * x.cap ? ' class="text-right text-danger font-weight-bold"' : ' class="text-right"';
-            html += `<tr class="${cls}"><td>${assetIcon(x.g)}${esc(x.name)}</td><td class="text-right">${fmt(x.stock, 0)}</td>
+            html += `<tr class="${cls}"><td>${assetIcon(x.g, r.isl)}${esc(x.name)}</td><td class="text-right">${fmt(x.stock, 0)}</td>
                 <td class="text-right">${fmt(x.change)}</td><td class="text-right">${fmtMin(x.left)}</td>
                 <td${gap}>${fmt(x.actual)}</td><td class="text-right">${fmt(x.cap)}</td><td class="text-right">${fmt(x.demand)}</td>
                 <td class="text-right">${fmt(x.routesIn)}</td><td class="text-right">${fmt(x.routesOut)}</td><td class="text-right"><b>${fmt(x.net)}</b></td></tr>`;
