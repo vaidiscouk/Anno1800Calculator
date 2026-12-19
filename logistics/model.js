@@ -102,12 +102,26 @@
     }
 
     // Build the model from a save File/Blob. Holds one region's tree at a time.
-    async function build(file) {
+    // opt.factories: Set of production-building GUIDs (from the calculator's params) to count per island
+    async function build(file, opt = {}) {
         const areas = [];
         const ships = [];
+        const buildings = new Map();                    // aid -> Map(guid -> { n, prodSum, prodN })
         const r = await A.readSave(file, (sguid, sroot) => {
             for (const am of (first(sroot, "GameSessionManager", "AreaManagers") || { c: [] }).c) {
+                const am_id = +(/AreaManager_(\d+)/.exec(am.n) || [])[1];
                 for (const o of all(first(am, "AreaObjectManager", "GameObject", "objects"), "t1")) {
+                    if (opt.factories && am_id) {
+                        const g = i32(first(o, "guid") && first(o, "guid").v);
+                        if (opt.factories.has(g)) {
+                            if (!buildings.has(am_id)) buildings.set(am_id, new Map());
+                            const m = buildings.get(am_id), b = m.get(g) || { n: 0, prodSum: 0, prodN: 0 };
+                            b.n++;
+                            const cp = first(o, "Factory7", "CurrentProductivity");
+                            if (cp) { b.prodSum += f32(cp.v); b.prodN++; }
+                            m.set(g, b);
+                        }
+                    }
                     const ptv = first(o, "PropertyTradeRouteVehicle");
                     if (!ptv || !first(o, "Walking")) continue;
                     const pid = first(o, "ParticipantID", "id");
@@ -133,6 +147,10 @@
         for (const sh of ships) if (routes.has(sh.route)) routes.get(sh.route).ships.push(sh);
         const model = finish(areas, stats, routes);
         model.ships = ships;
+        for (const i of model.islands) {
+            const m = buildings.get(i.aid);
+            i.buildings = m ? [...m].map(([guid, b]) => ({ guid, n: b.n, productivity: b.prodN ? b.prodSum / b.prodN : null })) : [];
+        }
         model.read = { ms: r.ms, nodes: r.nodes, regions: r.regions, rawMB: r.rawMB };
         return model;
     }

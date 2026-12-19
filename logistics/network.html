@@ -35,6 +35,7 @@
         <button class="tab on" data-tab="good">By good</button>
         <button class="tab" data-tab="island">By island</button>
         <button class="tab" data-tab="plan">Load plan</button>
+        <button class="tab" data-tab="prod">Production</button>
         &nbsp; <select id="good"></select> <select id="island" style="display:none"></select> <select id="route" style="display:none"></select>
         &nbsp; <label><input type="checkbox" id="hide-small" checked> hide rows under 0.1 t/min</label>
     </p>
@@ -54,6 +55,7 @@
 <script src="./annosave.js"></script>
 <script src="./model.js"></script>
 <script src="./planner.js"></script>
+<script src="./production.js"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -65,7 +67,7 @@ const PNAME = new Map((window.params ? params.products : []).map(p => [p.guid, (
 const pname = g => PNAME.get(g) || "#" + g;
 const SKIP = new Set([1010017]);                  // coins
 
-let model = null, tab = "good", plan = null;
+let model = null, tab = "good", plan = null, prod = null;
 
 // ---------------- views ----------------
 const COLS = [["stock", "Stock (t)"], ["change", "Change"], ["produced", "Made"], ["consumed", "Used"],
@@ -98,9 +100,10 @@ function render() {
     $("#good").style.display = tab === "good" ? "" : "none";
     $("#island").style.display = tab === "island" ? "" : "none";
     $("#route").style.display = tab === "plan" ? "" : "none";
-    $("#hide-small").parentElement.style.display = tab === "plan" ? "none" : "";
+    $("#hide-small").parentElement.style.display = tab === "plan" || tab === "prod" ? "none" : "";
     const isl = new Map(model.islands.map(i => [i.aid, i]));
     if (tab === "plan") return renderPlan(isl);
+    if (tab === "prod") return renderProd();
     if (tab === "good") {
         const g = +$("#good").value;
         const rows = [];
@@ -184,6 +187,34 @@ function renderPlan(isl) {
     $("#table").innerHTML = h; $("#ships").innerHTML = "";
 }
 
+// ---------------- production check ----------------
+const REGION_NAME = new Map((window.params ? params.regions : []).map(r => [r.guid, (r.locaText && r.locaText.english) || r.name]));
+function renderProd() {
+    const fmt = x => Math.abs(x) < 0.05 ? '<span class="dim">0</span>' : x.toFixed(1);
+    const sgn = x => `<span class="${x > 0 ? "pos" : "neg"}">${x > 0 ? "+" : ""}${x.toFixed(1)}</span>`;
+    let h = `<p class="note">Whole empire, all regions together (ships can move goods between them). Made and Used are the game's own
+        statistics, so electricity, Trade Union items, tractors and input swaps are already in them. A new building is assumed to work like
+        the ones of its type already on that island (at least 100 %). Short goods first. A short good can still be a shipping problem
+        rather than a production one: see the Load plan tab.</p>
+        <table><tr><th>Good</th><th>Made</th><th>Used</th><th>Tobias net</th><th>Balance</th><th>Stock change</th><th>Advice</th><th>Made on</th></tr>`;
+    for (const r of prod) {
+        if (r.status === "ok" && r.made + r.used < 1) continue;
+        let adv = "";
+        for (const a of r.advice) {
+            if (a.kind === "add") adv = `<b>add ${a.n} × ${esc(a.factory.name)}</b> on ${esc(a.island)} (each ~${a.perBuilding.toFixed(1)} t/min` +
+                (a.productivity ? ` at ${Math.round(a.productivity * 100)} %` : "") + ")" +
+                (a.inputs.length ? `; they also need ${a.inputs.map(x => `${x.perMin.toFixed(1)} ${esc(pname(x.good))}`).join(", ")} t/min (by recipe)` : "");
+            else if (a.kind === "none") adv = `not made anywhere: build ${a.options.map(f => `${esc(f.name)} (${esc(REGION_NAME.get(f.region) || "")})`).join(" or ") || "?"}, or get it from Tobias`;
+            else if (a.kind === "spare") adv = a.n > 0 ? `spare: about ${a.n} × ${esc(a.factory.name)} more than needed` : "slightly more than needed";
+        }
+        const where = r.where.map(w => `${esc(w.island)} ${w.n}×` + (w.productivity != null ? ` ${Math.round(w.productivity * 100)}%` : "")).join(", ");
+        h += `<tr class="${r.status === "short" ? "warn" : ""}"><td>${esc(pname(r.good))}</td><td>${fmt(r.made)}</td><td>${fmt(r.used)}</td>` +
+             `<td>${Math.abs(r.tobiasIn - r.tobiasOut) < 0.05 ? fmt(0) : sgn(r.tobiasIn - r.tobiasOut)}</td><td><b>${sgn(r.balance)}</b></td><td>${sgn(r.change)}</td>` +
+             `<td style="text-align:left;white-space:normal;max-width:460px">${adv}</td><td style="text-align:left;white-space:normal;max-width:300px">${where}</td></tr>`;
+    }
+    $("#table").innerHTML = h + "</table>"; $("#ships").innerHTML = "";
+}
+
 function fillPickers() {
     const goods = new Map();
     for (const i of model.islands) for (const c of i.goods) if (!SKIP.has(c.good)) goods.set(c.good, (goods.get(c.good) || 0) + c.produced + c.routeIn + c.tobiasIn);
@@ -206,10 +237,11 @@ async function load(file, why) {
     status(`Reading ${esc(file.name)} (${why})…`);
     try {
         const t = performance.now();
-        const m = await AnnoModel.build(file);
+        const m = await AnnoModel.build(file, { factories: new Set((window.params ? params.factories : []).map(f => f.guid)) });
         for (const i of m.islands) for (const c of i.goods) c.unlogged = -c.gap;
         model = m;
         plan = AnnoPlanner.plan(m);
+        prod = window.params ? AnnoProduction.check(m, params) : [];
         fillPickers(); render();
         $("#view").style.display = "";
         const end = new Date(file.lastModified);
