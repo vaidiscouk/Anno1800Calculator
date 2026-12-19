@@ -76,10 +76,22 @@ async function rdaFiles(file) {
 }
 
 // zlib (RFC 1950) = the "deflate" format of the browser's DecompressionStream
+// Anno pads compressed blocks after the end of the data; Chrome reports that as
+// "Junk found after end of compressed data" AFTER handing out all the data, so keep what came out.
 async function inflate(bytes) {
     const ds = new DecompressionStream("deflate");
-    const buf = await new Response(new Blob([bytes]).stream().pipeThrough(ds)).arrayBuffer();
-    return new Uint8Array(buf);
+    const w = ds.writable.getWriter();
+    w.write(bytes).catch(() => {}); w.close().catch(() => {});
+    const r = ds.readable.getReader();
+    const chunks = []; let n = 0;
+    try {
+        for (;;) { const { value, done } = await r.read(); if (done) break; chunks.push(value); n += value.length; }
+    } catch (e) {
+        if (!(n > 0 && /junk/i.test(String(e)))) throw e;
+    }
+    const out = new Uint8Array(n); let o = 0;
+    for (const c of chunks) { out.set(c, o); o += c.length; }
+    return out;
 }
 
 // ---------------- FileDB (V2/V3) ----------------
