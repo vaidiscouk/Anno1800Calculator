@@ -295,7 +295,7 @@
             $("#meta").textContent = "";
             return;
         }
-        $("#meta").textContent = `${D.meta.save} · saved ${D.meta.save_modified} · built ${D.meta.built}`;
+        $("#meta").textContent = `${D.meta.save} · built ${D.meta.built}`;
         main.innerHTML = view === "island" ? islandDetail(arg) : VIEWS[view][1]();
         const gf = $("#goods-filter");
         if (gf) { gf.addEventListener("input", () => { const pos = gf.selectionStart; render(); const n = $("#goods-filter"); n.focus(); n.setSelectionRange(pos, pos); }); }
