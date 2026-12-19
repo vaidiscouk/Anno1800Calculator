@@ -250,7 +250,8 @@ function renderShips() {
     const shipsTxt = list => { const c = {}; for (const s of list) { const n = SH[s.guid] ? SH[s.guid].name : "#" + s.guid; c[n] = (c[n] || 0) + 1; }
                                return Object.entries(c).map(([n, k]) => (k > 1 ? k + "× " : "") + n).join(" + ") || "none in a region now"; };
     let h = `<p class="note">For each route: what it has to carry (from the load plan), the ship(s) on it now, and the cheapest ship type
-        and count by upkeep that carries it with 20 % to spare. Current ships are judged on their measured round trip (items included);
+        and count by upkeep that carries it with 20 % to spare, using as few ships as possible: at most 2 per route, and a second ship
+        only if it saves more than 750 upkeep, so ports stay clear and routes run smoothly. Current ships are judged on their measured round trip (items included);
         other types are scaled by speed, airships use the straight line between stops, crossings between regions are scaled by each
         ship's Open Sea Travel Speed, and time at the pier by its Loading Speed (pier rate is an estimate until timed in-game).
         Routes that can't keep up come first, then the biggest upkeep savings.</p>

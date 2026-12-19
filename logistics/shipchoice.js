@@ -1,5 +1,6 @@
 // Ship choice per route: the cheapest ship type and count (by upkeep) that carries what the route
-// has to carry, with a margin. Influence is ignored (it can be acquired).
+// has to carry, with a margin, using as few ships as possible (at most 2 per route; a second ship
+// counts as 750 extra upkeep), so ports aren't crowded. Influence is ignored (it can be acquired).
 //
 //   needed t/min   from the load plan: for shared goods what the plan gives, for supply runs what the
 //                  destinations need
@@ -25,6 +26,9 @@
     function choose(model, plan, opt = {}) {
         const margin = opt.margin || 1.2;
         const PIER_TPM = opt.pierTpm || 400;
+        // Fewer ships keep ports clear and routes running smoothly, which earns more than small upkeep
+        // savings: at most MAX_SHIPS per route, and each extra ship counts as EXTRA_SHIP of upkeep.
+        const MAX_SHIPS = opt.maxShips || 2, EXTRA_SHIP = opt.extraShip != null ? opt.extraShip : 750;
         // base crossing time per pair of regions (either direction)
         const cross = new Map();
         for (const t of model.transfers || []) {
@@ -103,16 +107,18 @@
                 }
                 const cap1 = s.slots * s.t / rt;
                 n = Math.max(1, Math.ceil(nd.t * margin / cap1));
-                opts.push({ guid: g, name: s.name, n, upkeep: n * s.upkeep, roundTrip: rt, pier: rt - travel, capacity: n * cap1, measured });
+                if (n > MAX_SHIPS) continue;
+                opts.push({ guid: g, name: s.name, n, upkeep: n * s.upkeep, score: n * s.upkeep + (n - 1) * EXTRA_SHIP,
+                            roundTrip: rt, pier: rt - travel, capacity: n * cap1, measured });
             }
-            opts.sort((a, b) => a.upkeep - b.upkeep || b.capacity - a.capacity);
+            opts.sort((a, b) => a.score - b.score || b.capacity - a.capacity);
             const best = opts[0];
             out.push({ route: x.r, needT: nd.t, goods: nd.goods.size, current: { ships: x.r.ships, upkeep: curUpkeep, capacity: curCap, roundTrip: x.RT },
                        best, options: opts.slice(0, 4), saving: best ? curUpkeep - best.upkeep : 0,
                        short: curCap < nd.t * 0.95, betweenRegions: !x.sameRegion });
         }
         out.sort((a, b) => (b.short - a.short) || b.saving - a.saving);
-        out.fit = { cAir, cSea, cross: Object.fromEntries(cross), pierTpm: PIER_TPM };
+        out.fit = { cAir, cSea, cross: Object.fromEntries(cross), pierTpm: PIER_TPM, maxShips: MAX_SHIPS, extraShip: EXTRA_SHIP };
         return out;
     }
 
