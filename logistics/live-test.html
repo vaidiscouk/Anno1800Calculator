@@ -29,6 +29,7 @@ and (2) how long reading one save takes in the browser. It only <b>reads</b>; no
 <h3>Log</h3>
 <div id="log"></div>
 
+<script src="./vendor/fflate.min.js"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -76,22 +77,10 @@ async function rdaFiles(file) {
 }
 
 // zlib (RFC 1950) = the "deflate" format of the browser's DecompressionStream
-// Anno pads compressed blocks after the end of the data; Chrome reports that as
-// "Junk found after end of compressed data" AFTER handing out all the data, so keep what came out.
+// Anno pads compressed data after the end of the stream. Chrome's built-in
+// DecompressionStream rejects that and drops data, so use fflate (MIT), which stops at the end marker.
 async function inflate(bytes) {
-    const ds = new DecompressionStream("deflate");
-    const w = ds.writable.getWriter();
-    w.write(bytes).catch(() => {}); w.close().catch(() => {});
-    const r = ds.readable.getReader();
-    const chunks = []; let n = 0;
-    try {
-        for (;;) { const { value, done } = await r.read(); if (done) break; chunks.push(value); n += value.length; }
-    } catch (e) {
-        if (!(n > 0 && /junk/i.test(String(e)))) throw e;
-    }
-    const out = new Uint8Array(n); let o = 0;
-    for (const c of chunks) { out.set(c, o); o += c.length; }
-    return out;
+    return fflate.unzlibSync(bytes);
 }
 
 // ---------------- FileDB (V2/V3) ----------------
