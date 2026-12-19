@@ -2,7 +2,7 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<title>Anno 1800 – goods network (test)</title>
+<title>Anno 1800 – goods network and load plan (test)</title>
 <style>
     body { font: 14px/1.45 system-ui, "Segoe UI", sans-serif; margin: 20px; color: #222; }
     button, label.btn { padding: 5px 11px; margin-right: 6px; cursor: pointer; border: 1px solid #1d3b53; background: #1d3b53; color: #fff; border-radius: 4px; font: inherit; }
@@ -23,7 +23,7 @@
 </style>
 </head>
 <body>
-<h2>Goods network – test (roadmap step 2)</h2>
+<h2>Goods network and load plan – test</h2>
 <p>
     <button id="pick-folder">Choose save folder</button>
     <button id="reconnect" style="display:none">Reconnect to folder</button>
@@ -34,7 +34,8 @@
     <p>
         <button class="tab on" data-tab="good">By good</button>
         <button class="tab" data-tab="island">By island</button>
-        &nbsp; <select id="good"></select> <select id="island" style="display:none"></select>
+        <button class="tab" data-tab="plan">Load plan</button>
+        &nbsp; <select id="good"></select> <select id="island" style="display:none"></select> <select id="route" style="display:none"></select>
         &nbsp; <label><input type="checkbox" id="hide-small" checked> hide rows under 0.1 t/min</label>
     </p>
     <div id="table"></div>
@@ -52,6 +53,7 @@
 <script src="../js/params.js"></script>
 <script src="./annosave.js"></script>
 <script src="./model.js"></script>
+<script src="./planner.js"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -63,7 +65,7 @@ const PNAME = new Map((window.params ? params.products : []).map(p => [p.guid, (
 const pname = g => PNAME.get(g) || "#" + g;
 const SKIP = new Set([1010017]);                  // coins
 
-let model = null, tab = "good";
+let model = null, tab = "good", plan = null;
 
 // ---------------- views ----------------
 const COLS = [["stock", "Stock (t)"], ["change", "Change"], ["produced", "Made"], ["consumed", "Used"],
@@ -95,7 +97,10 @@ function render() {
     const hide = $("#hide-small").checked;
     $("#good").style.display = tab === "good" ? "" : "none";
     $("#island").style.display = tab === "island" ? "" : "none";
+    $("#route").style.display = tab === "plan" ? "" : "none";
+    $("#hide-small").parentElement.style.display = tab === "plan" ? "none" : "";
     const isl = new Map(model.islands.map(i => [i.aid, i]));
+    if (tab === "plan") return renderPlan(isl);
     if (tab === "good") {
         const g = +$("#good").value;
         const rows = [];
@@ -119,6 +124,48 @@ function render() {
     }
 }
 
+// ---------------- load plan ----------------
+function routeChange(legs) { return legs.reduce((s, L) => s + L.rows.reduce((t, r) => t + (r.perVisit == null ? 0 : Math.abs(r.now - r.perVisit)), 0), 0); }
+function renderPlan(isl) {
+    const name = a => esc(isl.get(a) ? isl.get(a).name : "area " + a);
+    const sel = $("#route").value;
+    const groups = new Map();
+    for (const L of plan) (groups.get(L.route.id) || groups.set(L.route.id, []).get(L.route.id)).push(L);
+    const ids = sel === "all" ? [...groups.keys()].sort((a, b) => routeChange(groups.get(b)) - routeChange(groups.get(a))) : [+sel];
+    let h = `<p class="note">Suggested tonnes per visit for each cargo slot, so each island gets what it uses plus a top-up toward
+        about ${AnnoPlanner.DEFAULTS.bufferMin} minutes of stock, and a shared source is split by need. "Now" is the slot setting in the game.
+        Routes with the biggest changes are first.</p>`;
+    for (const id of ids) {
+        const legs = groups.get(id); if (!legs) continue;
+        const r = legs[0].route;
+        const ships = r.ships.length ? r.ships.map(x => `${esc(x.name || "ship")} (${x.slots} slots)`).join(", ") : "ship not in a region right now";
+        h += `<h3>${esc(r.name)} <span class="dim">· ${ships} · slot limit ${legs[0].limit} t</span></h3>`;
+        h += `<table><tr><th>Stop</th><th>Good</th><th></th><th>Now (t/visit)</th><th>Suggested</th><th>Per slot</th><th>Visit every</th><th>Why</th></tr>`;
+        const rows = legs.flatMap(L => L.rows.map(x => ({ L, x }))).sort((a, b) => a.x.stop - b.x.stop || pname(a.L.good).localeCompare(pname(b.L.good)));
+        for (const { L, x } of rows) {
+            let why = "";
+            if (x.action === "load") {
+                const s = L.source;
+                why = s ? `${name(s.aid)} can spare ${s.spare.toFixed(1)} t/min` + (s.sharedWith > 1 ? `, shared by ${s.sharedWith} routes` : "") +
+                          (s.factor < 0.999 ? `; all routes ask ${s.asked.toFixed(1)}, so each gets ${(s.factor * 100).toFixed(0)} %` : "") : "";
+            } else {
+                const d = x.dest;
+                why = `uses ${d.use.toFixed(1)} t/min` + (d.own > 0.05 ? `, makes/imports ${d.own.toFixed(1)}` : "") +
+                      (d.othersIn > 0.05 ? `, other routes bring ${d.othersIn.toFixed(1)}` : "") +
+                      `; stock ${Math.round(d.stock)} t, target ${Math.round(d.target)} t`;
+            }
+            const ch = x.perVisit == null ? "" : x.perVisit < x.now ? "neg" : x.perVisit > x.now ? "pos" : "";
+            h += `<tr><td>${x.stop + 1}. ${name(x.aid)}</td><td>${esc(pname(L.good))}</td><td>${x.action}</td><td>${x.now}</td>` +
+                 `<td class="${ch}"><b>${x.perVisit == null ? "?" : x.perVisit}</b></td><td>${x.perSlot ? x.perSlot.join(" / ") : ""}</td>` +
+                 `<td>${x.gap ? x.gap.toFixed(1) + " min" : "?"}</td><td style="text-align:left;white-space:normal;max-width:420px">${why}</td></tr>`;
+        }
+        h += "</table>";
+        const notes = [...new Set(legs.flatMap(L => L.notes.map(n => `${pname(L.good)}: ${n}`)))];
+        if (notes.length) h += `<ul class="ship">${notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>`;
+    }
+    $("#table").innerHTML = h; $("#ships").innerHTML = "";
+}
+
 function fillPickers() {
     const goods = new Map();
     for (const i of model.islands) for (const c of i.goods) if (!SKIP.has(c.good)) goods.set(c.good, (goods.get(c.good) || 0) + c.produced + c.routeIn + c.tobiasIn);
@@ -130,6 +177,11 @@ function fillPickers() {
     if (keepG && goods.has(+keepG)) $("#good").value = keepG;
     else { const q = [...PNAME].find(([, n]) => n === "Quartz Sand"); if (q && goods.has(q[0])) $("#good").value = q[0]; }
     if (keepI && [...$("#island").options].some(o => o.value === keepI)) $("#island").value = keepI;
+    const keepR = $("#route").value;
+    const rids = new Set(plan.map(L => L.route.id));
+    $("#route").innerHTML = `<option value="all">All routes</option>` + model.routes.filter(r => rids.has(r.id))
+        .sort((a, b) => a.name.localeCompare(b.name)).map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join("");
+    if (keepR && [...$("#route").options].some(o => o.value === keepR)) $("#route").value = keepR;
 }
 
 async function load(file, why) {
@@ -139,6 +191,7 @@ async function load(file, why) {
         const m = await AnnoModel.build(file);
         for (const i of m.islands) for (const c of i.goods) c.unlogged = -c.gap;
         model = m;
+        plan = AnnoPlanner.plan(m);
         fillPickers(); render();
         $("#view").style.display = "";
         const end = new Date(file.lastModified);
@@ -153,7 +206,7 @@ async function load(file, why) {
 document.querySelectorAll("button.tab").forEach(b => b.onclick = () => {
     tab = b.dataset.tab; document.querySelectorAll("button.tab").forEach(x => x.classList.toggle("on", x === b)); render();
 });
-$("#good").onchange = $("#island").onchange = $("#hide-small").onchange = render;
+$("#good").onchange = $("#island").onchange = $("#route").onchange = $("#hide-small").onchange = render;
 
 // ---------------- folder access (same as live-test.html) ----------------
 const DB = () => new Promise((res, rej) => {

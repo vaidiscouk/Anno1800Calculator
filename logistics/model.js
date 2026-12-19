@@ -52,10 +52,11 @@
     // events: { kind: "route"|"trader", key, label, good, amount (+ arrived, − left), t }
     function historyOf(area) {
         const h = first(area, "PassiveTrade", "History");
-        const ev = [];
+        const ev = []; ev.visits = [];
         const read = (e, kind, key) => {
             const t = i64(first(e, "ExecutionTime") && first(e, "ExecutionTime").v);
             if (!t) return;
+            ev.visits.push({ kind, key: kind === "route" ? key : null, t });
             const ship = i32(first(e, "TraderShip") && first(e, "TraderShip").v);
             const trader = u16(first(e, "Trader", "id") && first(e, "Trader", "id").v);
             const rname = utf16(first(e, "RouteName") && first(e, "RouteName").v);
@@ -84,6 +85,17 @@
             out.set(id, {
                 id, name: utf16(first(t, "Name") && first(t, "Name").v) || "route " + id, active: true,
                 stops: all(first(t, "Stations"), "t1").map(s => u16(first(s, "AreaID") && first(s, "AreaID").v)),
+                // each GoodInfo is one cargo slot: no IsLoading = load here, IsLoading present = unload here
+                stations: all(first(t, "Stations"), "t1").map(s => ({
+                    aid: u16(first(s, "AreaID") && first(s, "AreaID").v),
+                    slots: all(first(s, "GoodInfos"), "t1").map(g => ({
+                        good: i32(first(g, "ProductGUID") && first(g, "ProductGUID").v),
+                        amount: i32(first(g, "Amount") && first(g, "Amount").v),
+                        unload: !!first(g, "IsLoading"),
+                        slot: i32(first(g, "Index") && first(g, "Index").v),
+                    })),
+                })),
+                ships: [],
             });
         }
         return out;
@@ -92,7 +104,21 @@
     // Build the model from a save File/Blob. Holds one region's tree at a time.
     async function build(file) {
         const areas = [];
+        const ships = [];
         const r = await A.readSave(file, (sguid, sroot) => {
+            for (const am of (first(sroot, "GameSessionManager", "AreaManagers") || { c: [] }).c) {
+                for (const o of all(first(am, "AreaObjectManager", "GameObject", "objects"), "t1")) {
+                    const ptv = first(o, "PropertyTradeRouteVehicle");
+                    if (!ptv || !first(o, "Walking")) continue;
+                    const pid = first(o, "ParticipantID", "id");
+                    if (pid && u16(pid.v) !== 0) continue;
+                    const sl = first(o, "ItemContainer", "SlotContainer", "SlotList");
+                    ships.push({ guid: i32(first(o, "guid") && first(o, "guid").v), sguid,
+                                 name: utf16(first(o, "Nameable", "VehicleName") && first(o, "Nameable", "VehicleName").v),
+                                 route: i32(first(ptv, "TradeRouteID") && first(ptv, "TradeRouteID").v),
+                                 slots: all(sl, "t1").length });
+                }
+            }
             for (const [ak, area] of pairs(first(sroot, "GameSessionManager", "AreaInfo"))) {
                 const aid = u16(ak.v);
                 const weo = first(area, "WasEverOwned"), own = first(area, "Owner");
@@ -104,7 +130,9 @@
             }
         });
         const stats = statsOf(r.main), routes = routesOf(r.main);
+        for (const sh of ships) if (routes.has(sh.route)) routes.get(sh.route).ships.push(sh);
         const model = finish(areas, stats, routes);
+        model.ships = ships;
         model.read = { ms: r.ms, nodes: r.nodes, regions: r.regions, rawMB: r.rawMB };
         return model;
     }
@@ -151,9 +179,12 @@
                 const moved = c.produced + c.consumed + c.routeIn + c.routeOut + c.tobiasIn + c.tobiasOut + c.traderIn + c.traderOut;
                 c.check = Math.abs(c.gap) > Math.max(0.5, 0.1 * moved) ? (c.gap > 0 ? "unexplained outflow" : "unexplained inflow") : "";
             }
+            const visits = {};                         // route id -> visit times in the window
+            for (const v of a.events.visits) if (v.kind === "route" && v.t > w0 && v.t <= w1) (visits[v.key] = visits[v.key] || []).push(v.t);
+            for (const k in visits) visits[k] = [...new Set(visits[k])].sort((x, y) => x - y);
             const name = a.city || "island " + a.aid;
             islands.push({ aid: a.aid, sguid: a.sguid, region: a.region, owned: a.owned, name: `${a.region} ${name}`,
-                           window: { t0: w0, t1: w1, mins }, residents: st ? [...st.residents.values()].reduce((s, x) => s + x, 0) : 0,
+                           window: { t0: w0, t1: w1, mins }, visits, residents: st ? [...st.residents.values()].reduce((s, x) => s + x, 0) : 0,
                            goods: [...goods.values()].filter(c => c.stock || c.change || c.produced || c.routeIn || c.routeOut ||
                                                                   c.tobiasIn || c.tobiasOut || c.traderIn || c.traderOut) });
         }
