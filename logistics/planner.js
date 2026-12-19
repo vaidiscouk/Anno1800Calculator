@@ -13,7 +13,8 @@
 //                      there and is flagged (sending it on would only overfill the destinations)
 (function (root) {
     "use strict";
-    const DEFAULTS = { bufferMin: 60, minStock: 50, refillMin: 120, round: 5, slotLimit: 100 };
+    const DEFAULTS = { bufferMin: 60, minStock: 50, refillMin: 120, round: 5, slotLimit: 100,
+                       selfRefillMin: 10, unknownRefillMin: 20, reserveMargin: 1.5 };
 
     function plan(model, opt = {}) {
         const o = Object.assign({}, DEFAULTS, opt);
@@ -102,6 +103,27 @@
         planned = next;
         }
 
+        // 4b. warehouse reserve (the game's minimum stock): where an island uses a good itself and
+        // ships also load it there, keep enough for the island until it is topped up again
+        const reserves = [];
+        const loadedAt = new Map();                     // "aid:g" -> legs loading there
+        for (const L of legs) for (const f of L.from) { const k = f.aid + ":" + L.good; (loadedAt.get(k) || loadedAt.set(k, []).get(k)).push(L); }
+        for (const [k, Ls] of loadedAt) {
+            const [aid, g] = k.split(":").map(Number);
+            const i = isl.get(aid), c = cellOf(aid, g);
+            if (!i || !i.owned || !c || c.consumed < 0.1) continue;
+            // topped up by its own production (continuous) or by the routes that unload it here
+            const inbound = legs.filter(L => L.good === g && L.to.some(d => d.aid === aid));
+            const gaps = inbound.map(L => gapAt(L.route.id, aid)).filter(x => x);
+            const selfMade = c.produced + c.tobiasIn >= c.consumed * 0.9;
+            const refill = selfMade ? o.selfRefillMin : (gaps.length ? Math.max(...gaps) : o.unknownRefillMin);
+            const suggest = Math.max(10, Math.ceil(c.consumed * refill * o.reserveMargin / 10) * 10);
+            const now = (i.minStock && i.minStock[g]) || 0;
+            reserves.push({ aid, island: i.name, good: g, use: c.consumed, made: c.produced, refill, selfMade,
+                            now, suggest, stock: c.stock, routes: Ls.map(L => L.route.name) });
+        }
+        reserves.sort((a, b) => (b.suggest - b.now) - (a.suggest - a.now));
+
         // 4. per-visit amounts and advice
         const out = [];
         for (const L of legs) {
@@ -160,6 +182,7 @@
                 notes.push(`${isl.get(L.source.aid).name} can spare ${L.source.spare.toFixed(1)} t/min but ${L.source.sharedWith} route(s) ask ${L.source.asked.toFixed(1)}: every route gets ${(L.source.factor * 100).toFixed(0)} %`);
             out.push({ route: L.route, good: L.good, limit: L.limit, rows, need: L.need, give: L.give, source: L.source, notes, mode: L.mode, check: L.check });
         }
+        out.reserves = reserves;
         return out;
     }
 

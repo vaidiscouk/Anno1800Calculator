@@ -152,6 +152,21 @@ function renderPlan(isl) {
         }
         h += "</table>";
     }
+    const res = (plan.reserves || []).filter(r => !/mail/i.test(pname(r.good))).filter(r => sel === "all" || r.routes.includes((model.routes.find(x => x.id === +sel) || {}).name));
+    if (res.length) {
+        h += `<h3>Minimum stock (warehouse reserve)</h3><p class="note">Islands that use a good themselves while ships also load it there.
+            The reserve keeps enough for the island until it is topped up again (by its own production, or by the next ship bringing it),
+            plus half again as a margin. With this set, ships can take the rest at full slots.</p>
+            <table><tr><th>Island</th><th>Good</th><th>Used here (t/min)</th><th>Topped up</th><th>Stock now</th><th>Minimum now</th><th>Suggested</th><th>Ships loading it</th></tr>`;
+        for (const r of res) {
+            const ch = r.suggest > r.now ? "pos" : r.suggest < r.now ? "neg" : "";
+            h += `<tr class="${r.now < r.suggest * 0.5 ? "warn" : ""}"><td>${esc(r.island)}</td><td>${esc(pname(r.good))}</td><td>${r.use.toFixed(1)}</td>` +
+                 `<td style="text-align:left">${r.selfMade ? "made here, ~" + r.refill + " min" : "by ship, every " + r.refill.toFixed(0) + " min"}</td>` +
+                 `<td>${Math.round(r.stock)}</td><td>${r.now}</td><td class="${ch}"><b>${r.suggest}</b></td>` +
+                 `<td style="text-align:left;white-space:normal;max-width:320px">${r.routes.map(esc).join(", ")}</td></tr>`;
+        }
+        h += "</table>";
+    }
     if (groups.size) h += `<h3>Shared goods: set these amounts</h3><p class="note">Here several routes take from the same warehouse
         (or the island uses the good itself), so full slots let the first ship take everything. Suggested tonnes per visit give each
         island what it uses plus a top-up toward about ${AnnoPlanner.DEFAULTS.bufferMin} minutes of stock, and split a short source fairly.

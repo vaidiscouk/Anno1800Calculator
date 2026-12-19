@@ -139,7 +139,10 @@
                 const owned = !!(weo && weo.v[0] === 1 && own && (!first(own, "id") || u16(first(own, "id").v) === 0));
                 const events = historyOf(area);
                 if (!owned && !events.length) continue;
-                areas.push({ aid, sguid, region: REGION[sguid] || "?", owned,
+                const minStock = {};                    // warehouse reserve that ships may not take
+                const ms = first(area, "PassiveTrade", "MinimumStock");
+                for (let k = 0; ms && ms.c && k + 1 < ms.c.length; k += 2) minStock[i32(ms.c[k].v)] = i32(ms.c[k + 1].v);
+                areas.push({ aid, sguid, region: REGION[sguid] || "?", owned, minStock,
                              city: utf16(first(area, "CityName") && first(area, "CityName").v), events });
             }
         });
@@ -202,7 +205,7 @@
             for (const k in visits) visits[k] = [...new Set(visits[k])].sort((x, y) => x - y);
             const name = a.city || "island " + a.aid;
             islands.push({ aid: a.aid, sguid: a.sguid, region: a.region, owned: a.owned, name: `${a.region} ${name}`,
-                           window: { t0: w0, t1: w1, mins }, visits, residents: st ? [...st.residents.values()].reduce((s, x) => s + x, 0) : 0,
+                           window: { t0: w0, t1: w1, mins }, visits, minStock: a.minStock, residents: st ? [...st.residents.values()].reduce((s, x) => s + x, 0) : 0,
                            goods: [...goods.values()].filter(c => c.stock || c.change || c.produced || c.routeIn || c.routeOut ||
                                                                   c.tobiasIn || c.tobiasOut || c.traderIn || c.traderOut) });
         }
