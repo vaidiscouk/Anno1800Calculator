@@ -251,17 +251,18 @@ function renderShips() {
                                return Object.entries(c).map(([n, k]) => (k > 1 ? k + "× " : "") + n).join(" + ") || "none in a region now"; };
     let h = `<p class="note">For each route: what it has to carry (from the load plan), the ship(s) on it now, and the cheapest ship type
         and count by upkeep that carries it with 20 % to spare. Current ships are judged on their measured round trip (items included);
-        other types are scaled by speed, and airships use the straight line between stops. Routes between regions are not sized yet.
+        other types are scaled by speed, airships use the straight line between stops, crossings between regions are scaled by each
+        ship's Open Sea Travel Speed, and time at the pier by its Loading Speed (pier rate is an estimate until timed in-game).
         Routes that can't keep up come first, then the biggest upkeep savings.</p>
         <table><tr><th>Route</th><th>Must carry (t/min)</th><th>Goods</th><th>Now</th><th>Upkeep now</th><th>Carries now (t/min)</th><th>Round trip</th>
         <th>Cheapest that does it</th><th>Upkeep</th><th>Saving</th><th>Other options</th></tr>`;
     for (const r of shipPlan) {
         const b = r.best;
         const opt = r.options.slice(1).map(o => `${o.n}× ${esc(o.name)} (${o.upkeep})`).join(", ");
-        h += `<tr class="${r.short ? "warn" : ""}"><td>${esc(r.route.name)}</td><td>${r.needT.toFixed(1)}</td><td>${r.goods}</td>` +
+        h += `<tr class="${r.short ? "warn" : ""}"><td>${esc(r.route.name)}${r.betweenRegions ? ' <span class="dim">(between regions)</span>' : ""}</td><td>${r.needT.toFixed(1)}</td><td>${r.goods}</td>` +
              `<td style="text-align:left">${esc(shipsTxt(r.current.ships))}</td><td>${r.current.upkeep}</td><td>${r.current.capacity.toFixed(1)}</td>` +
              `<td>${r.current.roundTrip.toFixed(1)} min</td>` +
-             (b ? `<td style="text-align:left"><b>${b.n}× ${esc(b.name)}</b>${b.measured ? "" : ` <span class="dim">(~${b.roundTrip.toFixed(1)} min trip)</span>`}</td><td>${b.upkeep}</td>` +
+             (b ? `<td style="text-align:left"><b>${b.n}× ${esc(b.name)}</b>${b.measured ? "" : ` <span class="dim">(~${b.roundTrip.toFixed(1)} min trip${b.pier > 0.3 ? `, ${b.pier.toFixed(1)} at piers` : ""})</span>`}</td><td>${b.upkeep}</td>` +
                   `<td>${r.saving > 0 ? `<span class="pos">${r.saving}</span>` : r.saving < 0 ? `<span class="neg">${r.saving}</span>` : `<span class="dim">0</span>`}</td>`
                 : `<td colspan="3" class="dim">${r.betweenRegions ? "between regions: not sized yet" : "no option fits"}</td>`) +
              `<td style="text-align:left;white-space:normal;max-width:300px">${opt}</td></tr>`;

@@ -178,9 +178,15 @@
             }
         });
         const stats = statsOf(r.main), routes = routesOf(r.main);
+        // ships sailing between regions right now: how long each crossing takes (minutes)
+        const transfers = all(first(r.main, "MetaGameManager", "SessionTransferManager", "QueuedTransfers"), "t1").map(x => ({
+            from: i32(first(x, "SourceSessionGUID") && first(x, "SourceSessionGUID").v),
+            to: i32(first(x, "TargetSessionGUID") && first(x, "TargetSessionGUID").v),
+            min: i64(first(x, "TotalTravelTime") && first(x, "TotalTravelTime").v) / 60000 }));
         for (const sh of ships) if (routes.has(sh.route)) routes.get(sh.route).ships.push(sh);
         const model = finish(areas, stats, routes);
         model.ships = ships;
+        model.transfers = transfers;
         model.maps = [...maps].map(([sguid, m]) => ({ sguid, region: REGION[sguid] || "?", islands: m.islands }));
         for (const i of model.islands) {
             const c = maps.get(i.sguid) && maps.get(i.sguid).centres.get(i.aid);

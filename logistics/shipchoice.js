@@ -8,7 +8,10 @@
 //                  line between the stops (map positions), converted with a units-per-minute factor
 //                  fitted on your own airship routes
 //   capacity       slots × tonnes per slot ÷ round trip; a route needs at least one slot per good
-// Routes that cross regions are not sized yet (open-sea time not modelled).
+//   between regions  each crossing takes a base time (the slowest crossing of that pair seen in the save,
+//                  i.e. a ship at 100 % Open Sea Travel Speed) ÷ the ship's Open Sea Travel Speed
+//   pier time      tonnes loaded and unloaded per round trip ÷ (PIER_TPM × the ship's Loading Speed);
+//                  PIER_TPM is an estimate (t per minute at 100 %) until timed in-game
 (function (root) {
     "use strict";
     const SH = (root.AnnoShips || (typeof require === "function" ? require("./ships.js") : null)).SHIPS;
@@ -21,6 +24,14 @@
 
     function choose(model, plan, opt = {}) {
         const margin = opt.margin || 1.2;
+        const PIER_TPM = opt.pierTpm || 400;
+        // base crossing time per pair of regions (either direction)
+        const cross = new Map();
+        for (const t of model.transfers || []) {
+            const k = [t.from, t.to].sort().join(":");
+            cross.set(k, Math.max(cross.get(k) || 0, t.min));
+        }
+        const crossBase = (a, b) => cross.get([a, b].sort().join(":")) || 4.5;
         const isl = new Map(model.islands.map(i => [i.aid, i]));
         const med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
         const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -39,7 +50,10 @@
             const n = r.ships.length;
             const types = [...new Set(r.ships.map(s => s.guid))];
             const RT = gap && n ? gap * n : null;              // one ship's round trip
-            info.set(r.id, { r, D, RT, n, type: types.length === 1 && SH[types[0]] ? types[0] : null, sameRegion });
+            // crossings per round trip (each change of region, including back to the start)
+            let crossMin = 0;
+            for (let i = 0; i < st.length; i++) { const a = st[i], b = st[(i + 1) % st.length]; if (a && b && a.sguid !== b.sguid) crossMin += crossBase(a.sguid, b.sguid); }
+            info.set(r.id, { r, D, RT, n, type: types.length === 1 && SH[types[0]] ? types[0] : null, sameRegion, crossMin });
         }
         // units per minute per unit of effective speed, fitted separately for sea (real path) and air (straight)
         const fit = air => med([...info.values()].filter(x => x.D && x.RT && x.type && SH[x.type].air === air).map(x => x.D / (x.RT * eff(x.type))));
@@ -68,15 +82,28 @@
                 if (g === 103108) continue;                         // same as Clipper
                 if (!!s.oilOnly !== oil) continue;
                 if (s.slots < nd.goods.size) continue;
-                let rt;
-                if (x.type === g) rt = x.RT;                         // measured
-                else if (!x.sameRegion) continue;                    // between regions: not sized yet
-                else if (s.air) { if (!x.D || !cAir) continue; rt = x.D / (cAir * eff(g)); }
-                else if (x.type && !SH[x.type].air) rt = x.RT * eff(x.type) / eff(g);   // same sea path, other speed
-                else { if (!x.D || !cSea) continue; rt = x.D / (cSea * eff(g)); }
+                let travel, measured = x.type === g;
+                if (measured) travel = x.RT;                          // measured: items, path, pier all included
+                else if (!x.sameRegion) {
+                    if (!x.type) continue;
+                    // split the measured trip into time inside regions and open-sea crossings, then rescale each
+                    const c = SH[x.type], seaNow = Math.max(0.2 * x.RT, x.RT - x.crossMin / c.openSea);
+                    travel = seaNow * eff(x.type) / eff(g) + x.crossMin / s.openSea;
+                }
+                else if (s.air) { if (!x.D || !cAir) continue; travel = x.D / (cAir * eff(g)); }
+                else if (x.type && !SH[x.type].air) travel = x.RT * eff(x.type) / eff(g);   // same sea path, other speed
+                else { if (!x.D || !cSea) continue; travel = x.D / (cSea * eff(g)); }
+                // pier time: what one ship moves per round trip, loaded once and unloaded once
+                let n = 1, rt = travel;
+                for (let it = 0; it < 6; it++) {
+                    const cap1 = s.slots * s.t / rt;
+                    n = Math.max(1, Math.ceil(nd.t * margin / cap1));
+                    const perTrip = Math.min(s.slots * s.t, nd.t * margin * rt / n);
+                    rt = travel + (measured ? 0 : 2 * perTrip / (PIER_TPM * s.loading));
+                }
                 const cap1 = s.slots * s.t / rt;
-                const n = Math.max(1, Math.ceil(nd.t * margin / cap1));
-                opts.push({ guid: g, name: s.name, n, upkeep: n * s.upkeep, roundTrip: rt, capacity: n * cap1, measured: x.type === g });
+                n = Math.max(1, Math.ceil(nd.t * margin / cap1));
+                opts.push({ guid: g, name: s.name, n, upkeep: n * s.upkeep, roundTrip: rt, pier: rt - travel, capacity: n * cap1, measured });
             }
             opts.sort((a, b) => a.upkeep - b.upkeep || b.capacity - a.capacity);
             const best = opts[0];
@@ -85,7 +112,7 @@
                        short: curCap < nd.t * 0.95, betweenRegions: !x.sameRegion });
         }
         out.sort((a, b) => (b.short - a.short) || b.saving - a.saving);
-        out.fit = { cAir, cSea };
+        out.fit = { cAir, cSea, cross: Object.fromEntries(cross), pierTpm: PIER_TPM };
         return out;
     }
 
