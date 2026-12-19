@@ -62,6 +62,34 @@ def read_save(src):
     ships = []
     maps = {}
 
+    # statistics snapshots (every ~10 min): stock, actual production, residents per tier
+    stats = {}
+    esm = mg.first("EconomyStatisticManager")
+    ah = esm and esm.first("History") and esm.first("History").first("areaHistory")
+    def fmap(n, fl=False):
+        a_ = n.children if n is not None else []
+        conv = f32 if fl else i32
+        return {i32(a_[i].value): conv(a_[i + 1].value) for i in range(0, len(a_) - 1, 2)}
+    for k, v in (pairs(ah) if ah else []):
+        snaps = sorted(v.first("Snapshots").children, key=lambda x: i64(x.first("CreationTime").value))
+        if not snaps:
+            continue
+        last = snaps[-1]
+        ref = snaps[-4] if len(snaps) >= 4 else snaps[0]          # ~30 minutes earlier
+        mins = (i64(last.first("CreationTime").value) - i64(ref.first("CreationTime").value)) / 60000
+        now, before = fmap(last.first("AmountPerProduct")), fmap(ref.first("AmountPerProduct"))
+        gen = defaultdict(float)
+        recent = snaps[-4:]
+        for sn in recent:
+            for g_, x in fmap(sn.first("GenerationPerProduct"), True).items():
+                gen[g_] += x / len(recent)
+        stats[u16(k.value)] = {
+            "window_min": round(mins, 1),
+            "stock": {str(g_): [n_, round((n_ - before.get(g_, 0)) / mins, 2) if mins > 0 else None]
+                      for g_, n_ in now.items() if n_ or before.get(g_, 0)},
+            "actual": {str(g_): round(x, 2) for g_, x in gen.items() if x > 0.01},
+            "residents": {str(g_): n_ for g_, n_ in fmap(last.first("AmountPerPopulation")).items() if n_},
+        }
     islands = {}                                   # area id -> dict
     for _, t in pairs(mg.first("GameSessions")):
         sguid = i32(t.first("SessionDesc").first("SessionGUID").value)
@@ -113,6 +141,8 @@ def read_save(src):
                 if g in FACTORY_GUIDS and f7 is not None and f7.first("CurrentProductivity") is not None:
                     isl["prod_sum"][g] += f32(f7.first("CurrentProductivity").value)
                     isl["prod_n"][g] += 1
+    for aid, isl in islands.items():
+        isl["stats"] = stats.get(aid)
     return islands, names, route_defs, ships, maps
 
 # ---------- map ----------
@@ -305,7 +335,9 @@ def logistics_data(islands, names, route_defs, ships, flow_list, maps):
             mp["owned"].append({"name": isl["final_name"], "area": aid, "extent": e,
                                 "template": best[1] if best else None})
         mp.pop("area_extent", None)
-    return {"generated_from": "", "ships": ships, "routes": routes,
+    island_stats = {isl["final_name"]: dict(isl["stats"], area=aid, region=isl["session"])
+                    for aid, isl in islands.items() if isl.get("stats") and isl.get("final_name")}
+    return {"generated_from": "", "ships": ships, "routes": routes, "island_stats": island_stats,
             "maps": {str(k): v for k, v in maps.items()},
             "sessions": {str(k): v["locaText"]["english"] for k, v in SESSIONS.items()}}
 

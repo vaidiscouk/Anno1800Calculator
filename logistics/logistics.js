@@ -332,6 +332,118 @@
             White dots = ships at the moment of the save, yellow = idle. Hover anything for details. If the map looks mirrored, tick "flip".</p>` + svg);
     }
 
+    // ---------- island statistics ----------
+    function assetName(guid) {
+        const a = window.view.assetsMap.get(Number(guid));
+        return a ? u(a.name) : "#" + guid;
+    }
+    function assetIcon(guid) {
+        const a = window.view.assetsMap.get(Number(guid));
+        return a && a.icon ? `<img src="${esc(a.icon)}" style="height:1.3em"> ` : "";
+    }
+    const minutesLeft = st => (st && st[1] != null && st[1] < -0.05) ? st[0] / -st[1] : null;
+    const fmtMin = m => m == null ? "–" : (m < 60 ? fmt(m, 0) + " min" : fmt(m / 60, 1) + " h");
+
+    function islandRows() {
+        const L = logisticsData() || {};
+        const S = L.island_stats || {};
+        const flows = routeFlows();
+        const routes = L.routes || [];
+        return islands().map(isl => {
+            const name = u(isl.name);
+            const st = S[name] || null;
+            const goods = goodsOf(isl, flows);
+            let short = [], surplus = 0, falling = [];
+            for (const [g, e] of goods) {
+                const net = e.production - e.demand + e.inSame + e.inOther - e.outSame - e.outOther;
+                if (e.demand > 0.05 && net < -0.05) short.push([net, e.name]);
+                if (net > 0.05) surplus++;
+            }
+            if (st) for (const [g, v] of Object.entries(st.stock)) {
+                const m = minutesLeft(v);
+                if (m != null && m < 120) falling.push([m, assetName(g)]);
+            }
+            short.sort((a, b) => a[0] - b[0]);
+            falling.sort((a, b) => a[0] - b[0]);
+            const residents = st ? Object.values(st.residents).reduce((a, b) => a + b, 0) : 0;
+            const houses = (isl.populationLevels || []).reduce((a, p) => a + (u(p.existingBuildings) || 0), 0);
+            const buildings = (isl.factories || []).reduce((a, f) => a + (u(f.existingBuildings) || 0), 0);
+            const calling = routes.filter(r => r.stops.includes(name)).length;
+            return { isl, name, region: regionName(isl), st, residents, houses, buildings, short, surplus, falling, calling };
+        });
+    }
+
+    function renderIslands() {
+        const body = $("#logistics-islands-body");
+        const sel = $("#logistics-islands-region");
+        const rows = islandRows();
+        const regions = [...new Set(rows.map(r => r.region))];
+        const current = sel.val();
+        sel.empty().append(`<option value="">All regions</option>`);
+        regions.forEach(rn => sel.append(`<option>${esc(rn)}</option>`));
+        if (current != null) sel.val(current);
+        const rf = sel.val();
+        const shown = rows.filter(r => !rf || r.region === rf)
+            .sort((a, b) => a.region.localeCompare(b.region) || (b.short.length - a.short.length));
+        let html = `<p class="small text-muted"><b>Residents</b> and <b>stock</b> are from the save (last statistics snapshot);
+            <b>Running out</b> = goods whose stock falls fast enough to be empty within 2 hours, from the change over the save's last 30 minutes.
+            <b>Short</b> = goods this calculator balances below 0 after routes. Click an island for every good.</p>
+            <table class="table table-sm table-hover"><thead><tr><th>Region</th><th>Island</th><th class="text-right">Residents</th>
+            <th class="text-right">Houses</th><th class="text-right">Production bldgs</th><th>Running out (time left)</th><th>Short (t/min)</th>
+            <th class="text-right">Goods in surplus</th><th class="text-right">Routes calling</th></tr></thead><tbody>`;
+        for (const r of shown) {
+            const cls = r.falling.length ? "table-danger" : (r.short.length ? "table-warning" : "");
+            html += `<tr class="${cls} logistics-island" data-name="${esc(r.name)}" style="cursor:pointer">
+                <td>${esc(r.region)}</td><td><b>${esc(r.name)}</b></td>
+                <td class="text-right">${fmt(r.residents, 0)}</td><td class="text-right">${fmt(r.houses, 0)}</td>
+                <td class="text-right">${fmt(r.buildings, 0)}</td>
+                <td class="small">${r.falling.slice(0, 4).map(f => `${esc(f[1])} ${fmtMin(f[0])}`).join(", ") || "–"}</td>
+                <td class="small">${r.short.slice(0, 4).map(f => `${esc(f[1])} ${fmt(f[0])}`).join(", ") || "–"}${r.short.length > 4 ? ` +${r.short.length - 4}` : ""}</td>
+                <td class="text-right">${r.surplus}</td><td class="text-right">${r.calling}</td></tr>`;
+        }
+        html += "</tbody></table>";
+        body.html(html);
+        body.find(".logistics-island").on("click", function () { renderIslandDetail($(this).data("name")); });
+    }
+
+    function renderIslandDetail(name) {
+        const body = $("#logistics-islands-body");
+        const r = islandRows().find(x => x.name === name);
+        if (!r) return;
+        const goods = goodsOf(r.isl);
+        const st = r.st || { stock: {}, actual: {}, residents: {} };
+        const all = new Set([...goods.keys()].map(String).concat(Object.keys(st.stock), Object.keys(st.actual)));
+        const rows = [...all].map(g => {
+            const e = goods.get(Number(g)) || { production: 0, demand: 0, inSame: 0, inOther: 0, outSame: 0, outOther: 0 };
+            const stock = st.stock[g];
+            const routesIn = e.inSame + e.inOther, routesOut = e.outSame + e.outOther;
+            return { g, name: e.name || assetName(g), stock: stock ? stock[0] : null, change: stock ? stock[1] : null,
+                     left: minutesLeft(stock), actual: st.actual[g] || 0, cap: e.production, demand: e.demand,
+                     routesIn, routesOut, net: e.production - e.demand + routesIn - routesOut };
+        }).filter(x => x.stock || x.actual || x.cap > 0.01 || x.demand > 0.01 || x.routesIn || x.routesOut)
+          .sort((a, b) => (a.left == null) - (b.left == null) || (a.left || 0) - (b.left || 0) || a.net - b.net);
+        const tiers = Object.entries(st.residents).map(([g, n]) => `${esc(assetName(g))} ${fmt(n, 0)}`).join(", ");
+        let html = `<p><a href="#" id="logistics-islands-back">&larr; all islands</a></p>
+            <h5>${esc(name)} <small class="text-muted">${esc(r.region)}</small></h5>
+            <p class="small">Residents: ${tiers || "–"}${st.window_min ? ` · stock change measured over the save's last ${fmt(st.window_min, 0)} min` : ""}</p>
+            <p class="small text-muted"><b>Actual</b> = what the island really produced (game statistics, average of the last 30 min).
+            <b>Capacity</b> = what its buildings could make. A big gap means missing inputs, workforce or power.</p>
+            <table class="table table-sm"><thead><tr><th>Good</th><th class="text-right">Stock</th><th class="text-right">Change /min</th>
+            <th class="text-right">Empty in</th><th class="text-right">Actual</th><th class="text-right">Capacity</th><th class="text-right">Demand</th>
+            <th class="text-right">Routes in</th><th class="text-right">Routes out</th><th class="text-right">Net</th></tr></thead><tbody>`;
+        for (const x of rows) {
+            const cls = x.left != null && x.left < 120 ? "table-danger" : (x.net < -0.05 ? "table-warning" : "");
+            const gap = x.cap > 0.5 && x.actual < 0.8 * x.cap ? ' class="text-right text-danger font-weight-bold"' : ' class="text-right"';
+            html += `<tr class="${cls}"><td>${assetIcon(x.g)}${esc(x.name)}</td><td class="text-right">${fmt(x.stock, 0)}</td>
+                <td class="text-right">${fmt(x.change)}</td><td class="text-right">${fmtMin(x.left)}</td>
+                <td${gap}>${fmt(x.actual)}</td><td class="text-right">${fmt(x.cap)}</td><td class="text-right">${fmt(x.demand)}</td>
+                <td class="text-right">${fmt(x.routesIn)}</td><td class="text-right">${fmt(x.routesOut)}</td><td class="text-right"><b>${fmt(x.net)}</b></td></tr>`;
+        }
+        html += "</tbody></table>";
+        body.html(html);
+        $("#logistics-islands-back").on("click", e => { e.preventDefault(); renderIslands(); });
+    }
+
     // ---------- UI ----------
     function modal(id, title, controls) {
         return `<div id="${id}" class="modal fade" role="dialog" tabindex="-1" aria-hidden="true">
@@ -359,9 +471,14 @@
         $("#logistics-map-dialog-body-wrap").attr("id", "logistics-map-body");
         $("#logistics-map-dialog").on("show.bs.modal", renderMap);
         $("#logistics-map-region, #logistics-map-flip").on("change", renderMap);
+        $("body").append(modal("logistics-islands-dialog", "Island statistics",
+            `<select id="logistics-islands-region" class="custom-select custom-select-sm"></select>`));
+        $("#logistics-islands-dialog-body-wrap").attr("id", "logistics-islands-body");
+        $("#logistics-islands-dialog").on("show.bs.modal", renderIslands);
+        $("#logistics-islands-region").on("change", renderIslands);
         $("#logistics-ships-dialog").on("show.bs.modal", renderShips);
         $("#logistics-ships-region").on("change", renderShips);
-        window.logistics = { regionTotals, renderTotals, renderShips, renderMap, routeRows, goodsOf };
+        window.logistics = { regionTotals, renderTotals, renderShips, renderMap, renderIslands, renderIslandDetail, islandRows, routeRows, goodsOf };
         console.log("[logistics] add-on ready");
     }
 
