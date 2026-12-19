@@ -85,6 +85,7 @@ def read_save(src):
                 gen[g_] += x / len(recent)
         stats[u16(k.value)] = {
             "window_min": round(mins, 1),
+            "t_start": i64(ref.first("CreationTime").value), "t_end": i64(last.first("CreationTime").value),
             "stock": {str(g_): [n_, round((n_ - before.get(g_, 0)) / mins, 2) if mins > 0 else None]
                       for g_, n_ in now.items() if n_ or before.get(g_, 0)},
             "actual": {str(g_): round(x, 2) for g_, x in gen.items() if x > 0.01},
