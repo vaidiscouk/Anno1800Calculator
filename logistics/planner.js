@@ -4,12 +4,13 @@
 //
 // Works on the network model (model.js). All rates are t/min over the model window.
 //   need at a stop   = used − made + Tobias exports − Tobias imports + what the island sends on
-//                      by other routes (a hub passes goods on) − what other routes bring
-//                      + a top-up: (target stock − stock) spread over REFILL_MIN
+//                      by other routes (a hub passes goods on, as planned) + a top-up:
+//                      (target stock − stock) spread over REFILL_MIN; when several routes bring the
+//                      same good, they share this in proportion to what their sources can spare
 //   per visit        = need × minutes between this route's visits to that stop
 //   at the source    = the sum of what its destinations need, scaled down evenly when the source
-//                      makes less than all routes together ask for; when it makes more, the rest is
-//                      sent too (shared by how much each destination uses), so the source never fills up
+//                      makes less than all routes together ask for; when it makes more, the rest stays
+//                      there and is flagged (sending it on would only overfill the destinations)
 (function (root) {
     "use strict";
     const DEFAULTS = { bufferMin: 60, minStock: 50, refillMin: 120, round: 5, slotLimit: 100 };
@@ -39,6 +40,10 @@
             }
         }
 
+        // 2-3 run a few times: a hub's need includes what it sends on, and that is the plan's own
+        // output (not what ships shovel today), so recompute until it settles
+        let planned = null;
+        for (let round = 0; round < 4; round++) {
         // 2. what each unloading stop needs from this route
         const byDest = new Map();                       // "aid:g" -> legs unloading there
         for (const L of legs) for (const d of L.to) {
@@ -48,21 +53,26 @@
         for (const L of legs) {
             L.dest = L.to.map(d => {
                 const c = cellOf(d.aid, L.good) || { stock: 0, produced: 0, consumed: 0, tobiasIn: 0, tobiasOut: 0, traderIn: 0, traderOut: 0, routeIn: 0, routeOut: 0, byRoute: {} };
-                const mine = Math.max(0, c.byRoute[L.route.id] || 0);
-                const othersIn = Math.max(0, c.routeIn - mine);
+                // several routes bring this good here: they share the need in proportion to what
+                // their sources can spare (equal shares until that is known)
+                const sharing = byDest.get(d.aid + ":" + L.good);
+                const spareOf = X => (X.source ? X.source.spare : 1);
+                const sumSpare = sharing.reduce((t, X) => t + spareOf(X), 0);
+                const w = sumSpare > 0 ? spareOf(L) / sumSpare : 1 / sharing.length;
+                const othersIn = 0;
                 // a hub sends goods on: count its route exports as part of its use
-                const passOn = c.routeOut;
+                const passOn = planned ? (planned.get(d.aid + ":" + L.good) || 0) : c.routeOut;
                 const use = c.consumed + c.tobiasOut + c.traderOut + passOn;
                 const own = c.produced + c.tobiasIn + c.traderIn;
-                const sharers = byDest.get(d.aid + ":" + L.good).length;
-                const base = Math.max(0, use - own - othersIn);
+                const base = Math.max(0, use - own);
                 const target = Math.max(o.minStock, (use - own) * o.bufferMin);
                 const topUp = (target - c.stock) / o.refillMin;
-                const need = Math.max(0, base + topUp / sharers);
-                return { aid: d.aid, stop: d.i, slots: d.slots, stock: c.stock, use, own, othersIn, target, topUp, need, base: base / sharers, gap: gapAt(L.route.id, d.aid) };
+                const total = Math.max(0, base + topUp);
+                const need = total * w;
+                return { aid: d.aid, stop: d.i, slots: d.slots, stock: c.stock, use, own, target, topUp, total, share: w,
+                         sharedWith: sharing.length, need, gap: gapAt(L.route.id, d.aid) };
             });
             L.need = L.dest.reduce((s, d) => s + d.need, 0);
-            L.base = L.dest.reduce((s, d) => s + d.base, 0);
         }
 
         // 3. fair split at each source: what it can spare, shared in proportion to need
@@ -78,14 +88,17 @@
                                       + Math.max(0, c.stock - o.minStock) / o.refillMin);
             const asked = Ls.reduce((s, L) => s + L.need, 0);
             const f = asked > spare && asked > 0 ? spare / asked : 1;
-            // more than everyone asks for: send the rest too (in proportion to use), or the source fills up
-            const extra = Math.max(0, spare - asked), baseAll = Ls.reduce((s, L) => s + L.base, 0);
+            // more than everyone asks for: it stays at the source (sending it on would only overfill
+            // the destinations); flagged so production can be cut or another destination added
+            const extra = Math.max(0, spare - asked);
             for (const L of Ls) {
-                const w = baseAll > 0 ? L.base / baseAll : 1 / Ls.length;
                 L.source = { aid, spare, asked, factor: f, extra, stock: c.stock, sharedWith: Ls.length };
-                L.extra = extra * w;
-                L.give = L.need * f + L.extra;
+                L.give = L.need * f;
             }
+        }
+        const next = new Map();
+        for (const L of legs) for (const fr of L.from) next.set(fr.aid + ":" + L.good, (next.get(fr.aid + ":" + L.good) || 0) + L.give);
+        planned = next;
         }
 
         // 4. per-visit amounts and advice
@@ -100,7 +113,7 @@
                             slots: slotsAt(f), gap, perVisit: per, rate: L.give });
             }
             for (const d of L.dest) {
-                const rate = d.need * L.source.factor + (L.base > 0 ? L.extra * d.base / L.base : L.extra / L.dest.length);
+                const rate = d.need * (L.source ? L.source.factor : 1);
                 const per = d.gap ? up(rate * d.gap) : null;
                 rows.push({ stop: d.stop, aid: d.aid, action: "unload", now: d.slots.filter(x => x.unload).reduce((s, x) => s + x.amount, 0),
                             slots: slotsAt(d), gap: d.gap, perVisit: per, rate, dest: d });
@@ -112,8 +125,8 @@
                 if (r.perVisit > cap) notes.push(`${isl.get(r.aid).name} needs ${r.perVisit} t per visit but ${r.slots} slot(s) hold ${cap} t: add ${Math.ceil(r.perVisit / L.limit) - r.slots} slot(s) or a faster/bigger ship`);
                 r.perSlot = splitSlots(Math.min(r.perVisit, cap), r.slots, L.limit);
             }
-            if (L.extra > 0.2)
-                notes.push(`${isl.get(L.source.aid).name} makes ${L.extra.toFixed(1)} t/min more than the destinations need now; it is sent on so ${isl.get(L.source.aid).name} doesn't fill up, and stock builds up where it goes`);
+            if (L.source && L.source.extra > 1 && L.source.stock > 200)
+                notes.push(`${isl.get(L.source.aid).name} has ${L.source.extra.toFixed(1)} t/min more than all its routes need: its stock will grow (cut production or add a destination)`);
             if (L.source && L.source.factor < 0.999)
                 notes.push(`${isl.get(L.source.aid).name} can spare ${L.source.spare.toFixed(1)} t/min but ${L.source.sharedWith} route(s) ask ${L.source.asked.toFixed(1)}: every route gets ${(L.source.factor * 100).toFixed(0)} %`);
             out.push({ route: L.route, good: L.good, limit: L.limit, rows, need: L.need, give: L.give, source: L.source, notes });

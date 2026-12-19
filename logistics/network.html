@@ -150,8 +150,8 @@ function renderPlan(isl) {
                           (s.factor < 0.999 ? `; all routes ask ${s.asked.toFixed(1)}, so each gets ${(s.factor * 100).toFixed(0)} %` : "") : "";
             } else {
                 const d = x.dest;
-                why = `uses ${d.use.toFixed(1)} t/min` + (d.own > 0.05 ? `, makes/imports ${d.own.toFixed(1)}` : "") +
-                      (d.othersIn > 0.05 ? `, other routes bring ${d.othersIn.toFixed(1)}` : "") +
+                why = `uses or sends on ${d.use.toFixed(1)} t/min` + (d.own > 0.05 ? `, makes/imports ${d.own.toFixed(1)}` : "") +
+                      (d.sharedWith > 1 ? `; ${d.sharedWith} routes bring it, this one ${(d.share * 100).toFixed(0)} %` : "") +
                       `; stock ${Math.round(d.stock)} t, target ${Math.round(d.target)} t`;
             }
             const ch = x.perVisit == null ? "" : x.perVisit < x.now ? "neg" : x.perVisit > x.now ? "pos" : "";
