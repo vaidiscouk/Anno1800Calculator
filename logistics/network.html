@@ -213,17 +213,27 @@ function renderProd() {
     const sgn = x => `<span class="${x > 0 ? "pos" : "neg"}">${x > 0 ? "+" : ""}${x.toFixed(1)}</span>`;
     let h = `<p class="note">Whole empire, all regions together (ships can move goods between them). Made and Used are the game's own
         statistics, so electricity, Trade Union items, tractors and input swaps are already in them. A new building is assumed to work like
-        the ones of its type already on that island (at least 100 %). Short goods first. A short good can still be a shipping problem
+        the ones of its type already on that island (at least 100 %). Farms go only where the island has the fertility, mines only
+        on free deposit slots (from the save's map data); if your islands are full, unowned islands that have it are listed. Short goods first. A short good can still be a shipping problem
         rather than a production one: see the Load plan tab.</p>
         <table><tr><th>Good</th><th>Made</th><th>Used</th><th>Tobias net</th><th>Balance</th><th>Stock change</th><th>Advice</th><th>Made on</th></tr>`;
     for (const r of prod) {
         if (r.status === "ok" && r.made + r.used < 1) continue;
         let adv = "";
         for (const a of r.advice) {
-            if (a.kind === "add") adv = `<b>add ${a.n} × ${esc(a.factory.name)}</b> on ${esc(a.island)} (each ~${a.perBuilding.toFixed(1)} t/min` +
+            const where = p => {
+                if (!p || p.unconstrained) return null;
+                const own = p.places.map(q => `${esc(q.island)}: ${q.n}` + (q.free !== Infinity && q.free != null ? ` (${q.free} free slot${q.free > 1 ? "s" : ""})` : " (has the fertility)")).join(", ");
+                const fresh = p.left > 0 ? `${own ? "; " : ""}${p.left} more need a new island: ` +
+                    (p.fresh.length ? p.fresh.map(f => `${f.region} map island #${f.template} (${f.free === Infinity ? "fertility" : f.free + " slots"}, size ${f.size})`).join(", ") : "none found on your maps") : "";
+                return own + fresh;
+            };
+            if (a.kind === "add") adv = `<b>add ${a.n} × ${esc(a.factory.name)}</b> ` +
+                (where(a.place) != null ? `→ ${where(a.place)}` : `on ${esc(a.island)}`) + ` (each ~${a.perBuilding.toFixed(1)} t/min` +
                 (a.productivity ? ` at ${Math.round(a.productivity * 100)} %` : "") + ")" +
                 (a.inputs.length ? `; they also need ${a.inputs.map(x => `${x.perMin.toFixed(1)} ${esc(pname(x.good))}`).join(", ")} t/min (by recipe)` : "");
-            else if (a.kind === "none") adv = `not made anywhere: build ${a.options.map(f => `${esc(f.name)} (${esc(REGION_NAME.get(f.region) || "")})`).join(" or ") || "?"}, or get it from Tobias`;
+            else if (a.kind === "none") adv = `not made anywhere: build ` + (a.places.map(q => `${esc(q.factory.name)} (${esc(REGION_NAME.get(q.factory.region) || "")})` +
+                (where(q.place) ? ` → ${where(q.place)}` : "")).join(" or ") || "?") + `, or get it from Tobias`;
             else if (a.kind === "spare") adv = a.n > 0 ? `spare: about ${a.n} × ${esc(a.factory.name)} more than needed` : "slightly more than needed";
         }
         const where = r.where.map(w => `${esc(w.island)} ${w.n}×` + (w.productivity != null ? ` ${Math.round(w.productivity * 100)}%` : "")).join(", ");

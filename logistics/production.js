@@ -11,6 +11,55 @@
 (function (root) {
     "use strict";
 
+    // What a building needs on the island (game data, assets.xml): farms a fertility, mines a deposit slot.
+    const FERTILITY = {"1010262": 1010571, "1010264": 1010572, "1010265": 1010569, "1010558": 1010581, "100654": 1010570, "100655": 120013, "1010310": 120017, "1010329": 1010573, "1010330": 1010577, "1010331": 1010576, "1010332": 1010575, "1010333": 1010574, "101251": 120039, "101263": 120040, "101270": 120038, "1010339": 120018, "114703": 114236, "112667": 112858, "112673": 112859, "116034": 1010581, "114705": 114236, "112666": 115264, "112674": 112860, "114448": 114343, "114447": 114352, "114450": 114345, "114451": 114347, "114452": 114348, "114453": 114349, "118729": 118727, "5463": 6250, "5814": 6251};
+    const SLOT_FOR = {           // deposit-slot GUID -> buildings that sit on it
+        1010500: [1010304], 1010501: [1010305], 1010503: [1010307], 1010504: [1010308], 1010505: [1010309],
+        1010507: [101311], 101061: [100416, 101267], 101062: [1010561], 102498: [101331], 112691: [112690], 116038: [116029],
+    };
+    const NEEDS_SLOT = {};
+    for (const [slot, fs] of Object.entries(SLOT_FOR)) for (const f of fs) NEEDS_SLOT[f] = +slot;
+    const REGION_OF = { 180023: 5000000, 110934: 5000000, 180025: 5000001, 180045: 160001, 112132: 114327 };
+
+    // Where n more buildings of type f can go: islands you own first (free mine slots, or the right
+    // fertility), then islands you don't own yet that have it.
+    function placeFor(model, f, n) {
+        const fert = FERTILITY[f.guid], slot = NEEDS_SLOT[f.guid];
+        const okRegion = sg => !f.region || REGION_OF[sg] === f.region;
+        const places = [];
+        if (!fert && !slot) return { places, unconstrained: true };
+        const owned = model.islands.filter(i => i.owned && okRegion(i.sguid));
+        const cands = [];
+        for (const i of owned) {
+            const have = (i.buildings || []).find(b => b.guid === f.guid);
+            if (slot) {
+                const total = (i.slots && i.slots[slot]) || 0;
+                const used = (i.buildings || []).filter(b => (SLOT_FOR[slot] || []).includes(b.guid)).reduce((t, b) => t + b.n, 0);
+                if (total - used > 0) cands.push({ island: i, free: total - used, have: have ? have.n : 0, productivity: have && have.productivity });
+            } else if ((i.fertility || []).includes(fert)) cands.push({ island: i, free: Infinity, have: have ? have.n : 0, productivity: have && have.productivity });
+        }
+        cands.sort((a, b) => b.have - a.have || b.free - a.free);
+        let left = n;
+        for (const c of cands) {
+            if (left <= 0) break;
+            const k = Math.min(left, c.free);
+            places.push({ aid: c.island.aid, island: c.island.name, n: k, free: c.free, have: c.have, productivity: c.productivity });
+            left -= k;
+        }
+        // islands not yet yours that have it
+        const fresh = [];
+        if (left > 0) for (const mp of model.maps || []) {
+            if (!okRegion(mp.sguid)) continue;
+            mp.islands.forEach((t, k) => {
+                if (t.aid || t.thirdParty) return;
+                const cnt = slot ? (t.slots[slot] || 0) : (t.fert.includes(fert) ? Infinity : 0);
+                if (cnt > 0) fresh.push({ region: mp.region, template: k, x: Math.round(t.x), z: Math.round(t.z), size: t.cls, free: cnt });
+            });
+        }
+        fresh.sort((a, b) => (b.free === Infinity) - (a.free === Infinity) || b.free - a.free);
+        return { places, left, fresh: fresh.slice(0, 4), fertility: fert, slot };
+    }
+
     // params: the calculator's params (factories, products); opt.skip: goods to leave out
     function check(model, params, opt = {}) {
         const skip = new Set(opt.skip || [1010017]);                 // coins
@@ -60,10 +109,12 @@
                 if (where.length) {
                     const w = where[0];
                     const n = Math.ceil(need / w.perBuilding);
-                    r.advice.push({ kind: "add", n, factory: w.factory, island: w.island, aid: w.aid, perBuilding: w.perBuilding, productivity: w.productivity,
+                    const place = placeFor(model, w.factory, n);
+                    r.advice.push({ kind: "add", n, factory: w.factory, island: w.island, aid: w.aid, perBuilding: w.perBuilding, productivity: w.productivity, place,
                                     inputs: (w.factory.inputs || []).filter(x => typeof x.Amount === "number").map(x => ({ good: x.Product, perMin: n * w.factory.tpmin * Math.max(1, w.productivity || 0) * x.Amount })) });
                 } else {
-                    r.advice.push({ kind: "none", options: (makers.get(t.good) || []).filter(f => / /.test(f.name || "")) });
+                    const options = (makers.get(t.good) || []).filter(f => / /.test(f.name || ""));
+                    r.advice.push({ kind: "none", options, places: options.map(f => ({ factory: f, place: placeFor(model, f, Math.max(1, Math.ceil(need / (f.tpmin || 1)))) })) });
                 }
             } else if (balance > tol && where.length) {
                 r.status = "spare";
@@ -77,6 +128,6 @@
         return out;
     }
 
-    const api = { check };
+    const api = { check, placeFor, FERTILITY, SLOT_FOR };
     if (typeof module === "object" && module.exports) module.exports = api; else root.AnnoProduction = api;
 })(typeof window !== "undefined" ? window : globalThis);

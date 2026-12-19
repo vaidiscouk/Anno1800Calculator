@@ -121,7 +121,14 @@
                 const cls = m ? m[1] : "m";
                 if (cls === "d") continue;                       // decoration rocks
                 const d = new DataView(pos.v.buffer, pos.v.byteOffset, 8), w = SIZE[cls] || 224;
-                tmpl.push({ x: d.getInt32(0, true) + w / 2, z: d.getInt32(4, true) + w / 2, size: w, cls, thirdParty: cls === "3rdparty" || /3rdparty/.test(fname) });
+                // what the island offers: fertilities (crops, animals) and mine slots by deposit type
+                const fert = [], slots = {};
+                const fg = first(el, "FertilityGuids");
+                if (fg && fg.v) for (let k = 0; k + 4 <= fg.v.byteLength; k += 4) fert.push(new DataView(fg.v.buffer, fg.v.byteOffset + k, 4).getInt32(0, true));
+                const ms = first(el, "MineSlotMapping");
+                for (let k = 1; ms && ms.c && k < ms.c.length; k += 2) { const g = i32(ms.c[k].v); if (g) slots[g] = (slots[g] || 0) + 1; }
+                tmpl.push({ x: d.getInt32(0, true) + w / 2, z: d.getInt32(4, true) + w / 2, size: w, cls, fert, slots,
+                            thirdParty: cls === "3rdparty" || /3rdparty/.test(fname) });
             }
             maps.set(sguid, { islands: tmpl, centres: new Map() });
             for (const am of (first(sroot, "GameSessionManager", "AreaManagers") || { c: [] }).c) {
@@ -162,10 +169,11 @@
                 const owned = !!(weo && weo.v[0] === 1 && own && (!first(own, "id") || u16(first(own, "id").v) === 0));
                 const events = historyOf(area);
                 if (!owned && !events.length) continue;
+                const fertility = all(first(area, "Fertility"), "a32768").map(x => i32(x.v));
                 const minStock = {};                    // warehouse reserve that ships may not take
                 const ms = first(area, "PassiveTrade", "MinimumStock");
                 for (let k = 0; ms && ms.c && k + 1 < ms.c.length; k += 2) minStock[i32(ms.c[k].v)] = i32(ms.c[k + 1].v);
-                areas.push({ aid, sguid, region: REGION[sguid] || "?", owned, minStock,
+                areas.push({ aid, sguid, region: REGION[sguid] || "?", owned, minStock, fertility,
                              city: utf16(first(area, "CityName") && first(area, "CityName").v), events });
             }
         });
@@ -177,6 +185,16 @@
         for (const i of model.islands) {
             const c = maps.get(i.sguid) && maps.get(i.sguid).centres.get(i.aid);
             i.pos = c ? { x: Math.round(c.x), z: Math.round(c.z) } : null;
+            const mp = maps.get(i.sguid);
+            if (i.pos && mp) {
+                let best = null, bd = Infinity;
+                mp.islands.forEach((t, k) => { const dd = Math.hypot(t.x - i.pos.x, t.z - i.pos.z); if (dd < bd) { bd = dd; best = k; } });
+                if (best != null && bd < mp.islands[best].size) {
+                    const t = mp.islands[best]; t.aid = i.aid; t.name = i.name; t.owned = i.owned;
+                    i.template = best; i.slots = t.slots;
+                    if (!i.fertility || !i.fertility.length) i.fertility = t.fert;
+                }
+            }
         }
         for (const i of model.islands) {
             const m = buildings.get(i.aid);
@@ -233,7 +251,7 @@
             for (const k in visits) visits[k] = [...new Set(visits[k])].sort((x, y) => x - y);
             const name = a.city || "island " + a.aid;
             islands.push({ aid: a.aid, sguid: a.sguid, region: a.region, owned: a.owned, name: `${a.region} ${name}`,
-                           window: { t0: w0, t1: w1, mins }, visits, minStock: a.minStock, residents: st ? [...st.residents.values()].reduce((s, x) => s + x, 0) : 0,
+                           window: { t0: w0, t1: w1, mins }, visits, minStock: a.minStock, fertility: a.fertility, residents: st ? [...st.residents.values()].reduce((s, x) => s + x, 0) : 0,
                            goods: [...goods.values()].filter(c => c.stock || c.change || c.produced || c.routeIn || c.routeOut ||
                                                                   c.tobiasIn || c.tobiasOut || c.traderIn || c.traderOut) });
         }
