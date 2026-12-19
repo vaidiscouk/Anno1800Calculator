@@ -142,8 +142,8 @@
             const links = new Map(); let tonmin = 0;
             for (const r of per) for (const l of legsOf(r)) {
                 const k = l.from.aid + ">" + l.to.aid;
-                const e = links.get(k) || { from: l.from, to: l.to, flow: 0, goods: new Set() };
-                e.flow += l.flow; e.goods.add(r.good); links.set(k, e);
+                const e = links.get(k) || { from: l.from, to: l.to, flow: 0, goods: new Set(), byGood: new Map() };
+                e.flow += l.flow; e.goods.add(r.good); e.byGood.set(r.good, (e.byGood.get(r.good) || 0) + l.flow); links.set(k, e);
                 tonmin += l.flow * (l.t != null ? l.t : 0);
             }
             return { name, links: [...links.values()], routes: links.size, tonmin };
@@ -173,6 +173,58 @@
         return { goods: per.length, direct, viaHub, hubs: [...hubs.values()], hubInfo, byRegion: byReg };
     }
 
-    const api = { compare, network };
+    // Detailed plan for a hub layout: for every link, the ship type and count, and tonnes per visit
+    // for each good, packed into each ship's slots. Uses the same cost rule as the Ships tab:
+    // upkeep, plus 750 for every ship beyond the first on a link.
+    function plan(model, net, opt = {}) {
+        const SH_ = SH, eff = SC.eff, PIER = opt.pierTpm || 400, margin = opt.margin || 1.2, EXTRA = opt.extraShip != null ? opt.extraShip : 750;
+        const cSea = opt.cSea || 52, cAir = opt.cAir || 83;
+        const cross = new Map();
+        for (const t of model.transfers || []) { const k = [t.from, t.to].sort().join(":"); cross.set(k, Math.max(cross.get(k) || 0, t.min)); }
+        const OIL = 1010566;
+        const oneWay = (a, b, g) => {
+            const s = SH_[g];
+            if (a.sguid === b.sguid) return Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z) / ((s.air ? cAir : cSea) * eff(g));
+            return 4 * eff(100441) / eff(g) + (cross.get([a.sguid, b.sguid].sort().join(":")) || 4.5) / s.openSea;
+        };
+        const out = [];
+        for (const l of net.viaHub.links) {
+            const goods = [...l.byGood].filter(([, f]) => f > 0.05);
+            if (!goods.length) continue;
+            const oilOnly = goods.every(([g]) => g === OIL), hasOil = goods.some(([g]) => g === OIL);
+            let best = null;
+            for (const g of Object.keys(SH_).map(Number)) {
+                const s = SH_[g];
+                if (g === 103108 || (s.oilOnly && !oilOnly) || (!s.oilOnly && hasOil && oilOnly)) continue;
+                let rt = 2 * oneWay(l.from, l.to, g), slotsNeed = 0, n = 1, loads = [];
+                for (let it = 0; it < 4; it++) {
+                    loads = goods.map(([gg, f]) => { const t = Math.ceil(f * rt * margin / 5) * 5; return { good: gg, flow: f, perVisit: t, slots: Math.max(1, Math.ceil(t / s.t)) }; });
+                    slotsNeed = loads.reduce((x, y) => x + y.slots, 0);
+                    n = Math.max(1, Math.ceil(slotsNeed / s.slots));
+                    const tonnesPerShip = loads.reduce((x, y) => x + y.perVisit, 0) / n;
+                    rt = 2 * oneWay(l.from, l.to, g) + 2 * tonnesPerShip / (PIER * s.loading);
+                }
+                const score = n * s.upkeep + (n - 1) * EXTRA;
+                if (!best || score < best.score) best = { guid: g, name: s.name, n, rt, score, upkeep: n * s.upkeep, loads, slotT: s.t, slotsPerShip: s.slots };
+            }
+            // pack goods into ships (largest first), splitting a good over ships if it needs more slots than one ship has
+            const ships = Array.from({ length: best.n }, () => ({ free: best.slotsPerShip, cargo: [] }));
+            for (const ld of best.loads.slice().sort((a, b) => b.slots - a.slots)) {
+                let need = ld.slots, tons = ld.perVisit;
+                while (need > 0) {
+                    const sh = ships.slice().sort((a, b) => b.free - a.free)[0];
+                    if (sh.free <= 0) break;
+                    const k = Math.min(need, sh.free), t = Math.min(tons, k * best.slotT);
+                    sh.cargo.push({ good: ld.good, slots: k, tonnes: t }); sh.free -= k; need -= k; tons -= t;
+                }
+            }
+            out.push({ from: l.from, to: l.to, flow: l.flow, goods: goods.length, ship: best, ships });
+        }
+        out.sort((a, b) => b.flow - a.flow);
+        out.total = { routes: out.reduce((s, x) => s + x.ship.n, 0), upkeep: out.reduce((s, x) => s + x.ship.upkeep, 0) };
+        return out;
+    }
+
+    const api = { compare, network, plan };
     if (typeof module === "object" && module.exports) module.exports = api; else root.AnnoHub = api;
 })(typeof window !== "undefined" ? window : globalThis);

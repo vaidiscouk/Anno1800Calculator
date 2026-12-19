@@ -194,6 +194,17 @@
             }
         });
         const stats = statsOf(r.main), routes = routesOf(r.main);
+        // Docklands contracts per island: export (In) for import (Out), amounts per 20-minute visit
+        const contracts = [];
+        for (const pd of all(first(r.main, "MetaGameManager", "TradeContractManager", "ParticipantData"), "t1"))
+            for (const [k, c] of pairs(first(pd, "Controllers")))
+                for (const m of all(first(c, "Modules"), "t1")) {
+                    const g = n => first(m, n) ? i32(first(m, n).v) : 0;
+                    const er = first(m, "ExchangeRatio"), act = first(m, "Active");
+                    if (!g("InputGUID") || !g("OutputGUID")) continue;
+                    contracts.push({ aid: u16(k.v), out: g("InputGUID"), outAmount: g("InputAmount"), get: g("OutputGUID"), getAmount: g("OutputAmount"),
+                                     ratio: er ? f32(er.v) : g("OutputAmount") / Math.max(1, g("InputAmount")), trader: g("TraderGUID"), active: !act || act.v[0] !== 0 });
+                }
         // ships sailing between regions right now: how long each crossing takes (minutes)
         const transfers = all(first(r.main, "MetaGameManager", "SessionTransferManager", "QueuedTransfers"), "t1").map(x => ({
             from: i32(first(x, "SourceSessionGUID") && first(x, "SourceSessionGUID").v),
@@ -203,6 +214,7 @@
         const model = finish(areas, stats, routes);
         model.ships = ships;
         model.transfers = transfers;
+        model.contracts = contracts;
         model.maps = [...maps].map(([sguid, m]) => ({ sguid, region: REGION[sguid] || "?", islands: m.islands }));
         // growth: residents per hour over the window (each island and the whole empire); never planned below 0
         let r0 = 0, r1 = 0;

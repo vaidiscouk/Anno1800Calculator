@@ -38,6 +38,7 @@
         <button class="tab" data-tab="prod">Production</button>
         <button class="tab" data-tab="ships">Ships</button>
         <button class="tab" data-tab="hubs">Hubs</button>
+        <button class="tab" data-tab="tobias">Tobias</button>
         &nbsp; <select id="good"></select> <select id="island" style="display:none"></select> <select id="route" style="display:none"></select>
         &nbsp; <label><input type="checkbox" id="hide-small" checked> hide rows under 0.1 t/min</label>
     </p>
@@ -61,6 +62,7 @@
 <script src="./ships.js"></script>
 <script src="./shipchoice.js"></script>
 <script src="./hub.js"></script>
+<script src="./tobias.js"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -105,13 +107,14 @@ function render() {
     $("#good").style.display = tab === "good" ? "" : "none";
     $("#island").style.display = tab === "island" ? "" : "none";
     $("#route").style.display = tab === "plan" ? "" : "none";
-    $("#hide-small").parentElement.style.display = ["plan", "prod", "ships", "hubs"].includes(tab) ? "none" : "";
+    $("#hide-small").parentElement.style.display = ["plan", "prod", "ships", "hubs", "tobias"].includes(tab) ? "none" : "";
     $("#good").style.display = tab === "good" || tab === "hubs" ? "" : "none";
     const isl = new Map(model.islands.map(i => [i.aid, i]));
     if (tab === "plan") return renderPlan(isl);
     if (tab === "prod") return renderProd();
     if (tab === "ships") return renderShips();
     if (tab === "hubs") return renderHubs();
+    if (tab === "tobias") return renderTobias();
     if (tab === "good") {
         const g = +$("#good").value;
         const rows = [];
@@ -323,6 +326,23 @@ function renderHubs() {
         means building extra loading piers at that hub; the pier count comes from the save.</p>`;
     h += `
         <p>Busiest hub links: ${hubNet.viaHub.links.slice().sort((a, b) => b.flow - a.flow).slice(0, 6).map(l => `${esc(l.from.name)} → ${esc(l.to.name)} ${l.flow.toFixed(0)} t/min (${l.goods.size} goods)`).join("; ")}</p>`;
+    {   // detailed plan for the chosen hubs
+        const hp = AnnoHub.plan(model, hubNet);
+        const SH = AnnoShips.SHIPS;
+        const nowUpkeep = (model.ships || []).filter(x => x.route).reduce((t, x) => t + (SH[x.guid] ? SH[x.guid].upkeep : 0), 0);
+        const nowShips = (model.ships || []).filter(x => x.route).length;
+        h += `<h3>Detailed plan for these hubs</h3><p class="note">Every link of the hub layout with the ship type and count (cheapest by
+            upkeep, a second ship counted as 750 extra), round trip, and tonnes per visit for each good packed into each ship's slots, sized 1 h ahead
+            with 20 % to spare. Each ship is its own route in the game. Short hops with many goods need many slots, so a link like
+            Fabrikas → Sostine may be better served by moving the hub (pick it above).</p>
+            <p><b>This layout: ${hp.total.routes} ships, upkeep ${hp.total.upkeep.toLocaleString("en-GB")}</b> · now: ${nowShips} ships on routes,
+            upkeep ${nowUpkeep.toLocaleString("en-GB")}</p>
+            <table><tr><th>Link</th><th>t/min</th><th>Goods</th><th>Ships</th><th>Round trip</th><th>Upkeep</th><th>Cargo per ship (tonnes per visit / slots)</th></tr>` +
+            hp.map(x => `<tr><td style="text-align:left">${esc(x.from.name)} → ${esc(x.to.name)}</td><td>${x.flow.toFixed(0)}</td><td>${x.goods}</td>` +
+                `<td>${x.ship.n}× ${esc(x.ship.name)}</td><td>${x.ship.rt.toFixed(1)} min</td><td>${x.ship.upkeep}</td>` +
+                `<td style="text-align:left;white-space:normal;max-width:620px">${x.ships.map((sh, k) => `<b>${k + 1}:</b> ` + sh.cargo.map(c => `${esc(pname(c.good))} ${c.tonnes}/${c.slots}`).join(", ")).join("<br>")}</td></tr>`).join("") +
+            "</table>";
+    }
     h += `<h3>${esc(pname(g))}</h3>`;
     if (!r.options.length) { $("#table").innerHTML = h + "<p>Not made and used on different islands, nothing to compare.</p>"; $("#ships").innerHTML = ""; return; }
     h += `<p class="note">Made (spare): ${r.makers.map(m => `${esc(m.i.name)} ${m.rate.toFixed(1)}`).join(", ")} = ${r.made.toFixed(1)} t/min.
@@ -340,11 +360,34 @@ function renderHubs() {
     document.querySelectorAll("select[data-hub]").forEach(sel => sel.onchange = () => {
         hubChoice[sel.dataset.hub] = +sel.value;
         try { localStorage.setItem("anno-hubs", JSON.stringify(hubChoice)); } catch (e) {}
-        hubNet = AnnoHub.network(model, { hubs: hubChoice }); renderHubs();
+        hubNet = AnnoHub.network(model, { hubs: hubChoice, skip: params.products.filter(p => /mail/i.test(p.name || "")).map(p => p.guid) }); renderHubs();
     });
 }
 let hubChoice = {};
 try { hubChoice = JSON.parse(localStorage.getItem("anno-hubs") || "{}"); } catch (e) {}
+
+// ---------------- Tobias: make it or trade for it ----------------
+function renderTobias() {
+    const r = AnnoTobias.compare(model, params, prod);
+    let h = `<p class="note">For every short good (1 h ahead): build the chain yourself, or have Captain Tobias bring it in exchange for a good
+        you have spare of at a Docklands island. Exchange rates come from your own contracts (exchange weight × the Docklands export bonus,
+        e.g. Quartz Sand ×2.0 on this save); "est." means the pair isn't traded yet, so the rate is estimated. Buildings are counted for
+        the whole chain by recipe at 100 %. Tobias calls every 20 minutes, so a contract is set per visit (amounts below). Spare goods
+        are used up as they are offered, most-needed goods first. Raw goods made at a Docklands island (e.g. Quartz Sand) are also offered:
+        their cost is the extra pits or farms to make them.</p>
+        <table><tr><th>Short good</th><th>Short (t/min)</th><th>Build it</th><th>Trade for it</th><th>Per Tobias visit</th><th>Suggested</th></tr>`;
+    for (const x of r) {
+        const t = x.trade;
+        const bl = x.build.list.filter(l => l.n > 0).map(l => `${l.n} ${esc(l.factory)}`).join(", ");
+        const tl = t ? `send ${t.sendRate.toFixed(1)} t/min ${esc(pname(t.send))} from ${esc(t.from.name)} (1 t → ${t.ratio.toFixed(2)} t${t.estimate ? " est." : ""})` +
+                       (t.buildings ? `; needs ${t.list.filter(l => l.n > 0).map(l => `${l.n} ${esc(l.factory)}`).join(", ")}` : "; covered by spare") : "no good to send";
+        h += `<tr class="${x.suggest === "trade" ? "warn" : ""}"><td>${esc(pname(x.good))}</td><td>${x.need.toFixed(1)}</td>` +
+             `<td style="text-align:left;white-space:normal;max-width:320px">${x.build.buildings} buildings${bl ? ": " + bl : ""}</td>` +
+             `<td style="text-align:left;white-space:normal;max-width:360px">${tl}</td>` +
+             `<td>${t ? `${Math.ceil(t.perVisit)} → ${Math.round(t.getPerVisit)} t` : ""}</td><td><b>${x.suggest}</b></td></tr>`;
+    }
+    $("#table").innerHTML = h + "</table>"; $("#ships").innerHTML = "";
+}
 
 function fillPickers() {
     const goods = new Map();
@@ -374,7 +417,7 @@ async function load(file, why) {
         plan = AnnoPlanner.plan(m);
         prod = window.params ? AnnoProduction.check(m, params) : [];
         shipPlan = AnnoShipChoice.choose(m, plan);
-        hubNet = AnnoHub.network(m, { hubs: hubChoice });
+        hubNet = AnnoHub.network(m, { hubs: hubChoice, skip: (window.params ? params.products : []).filter(p => /mail/i.test(p.name || "")).map(p => p.guid) });
         fillPickers(); render();
         $("#view").style.display = "";
         const end = new Date(file.lastModified);
