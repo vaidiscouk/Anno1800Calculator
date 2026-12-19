@@ -211,12 +211,13 @@ const REGION_NAME = new Map((window.params ? params.regions : []).map(r => [r.gu
 function renderProd() {
     const fmt = x => Math.abs(x) < 0.05 ? '<span class="dim">0</span>' : x.toFixed(1);
     const sgn = x => `<span class="${x > 0 ? "pos" : "neg"}">${x > 0 ? "+" : ""}${x.toFixed(1)}</span>`;
-    let h = `<p class="note">Whole empire, all regions together (ships can move goods between them). Made and Used are the game's own
-        statistics, so electricity, Trade Union items, tractors and input swaps are already in them. A new building is assumed to work like
+    let h = `<p class="note">Whole empire, all regions together (ships can move goods between them). "Used in 1 h" is what is used now,
+        grown by each island's measured resident growth for one hour, so the advice stays ahead as the empire grows; it is worked out
+        again from every autosave. Made and Used are the game's own statistics, so electricity, Trade Union items, tractors and input swaps are already in them. A new building is assumed to work like
         the ones of its type already on that island (at least 100 %). Farms go only where the island has the fertility, mines only
         on free deposit slots (from the save's map data); if your islands are full, unowned islands that have it are listed. Short goods first. A short good can still be a shipping problem
         rather than a production one: see the Load plan tab.</p>
-        <table><tr><th>Good</th><th>Made</th><th>Used</th><th>Tobias net</th><th>Balance</th><th>Stock change</th><th>Advice</th><th>Made on</th></tr>`;
+        <table><tr><th>Good</th><th>Made</th><th>Used in 1 h</th><th>Tobias net</th><th>Balance</th><th>Stock change</th><th>Advice</th><th>Made on</th></tr>`;
     for (const r of prod) {
         if (r.status === "ok" && r.made + r.used < 1) continue;
         let adv = "";
@@ -304,7 +305,7 @@ async function load(file, why) {
         fillPickers(); render();
         $("#view").style.display = "";
         const end = new Date(file.lastModified);
-        status(`<b>${esc(file.name)}</b> saved ${end.toLocaleString("en-GB")} · read in ${((performance.now() - t) / 1000).toFixed(1)} s · window ${m.window.mins.toFixed(0)} min · ${m.islands.filter(i => i.owned).length} islands · ${m.routes.filter(r => r.active).length} routes`, "ok");
+        status(`<b>${esc(file.name)}</b> saved ${end.toLocaleString("en-GB")} · ${Math.round(m.residents).toLocaleString("en-GB")} residents, growing ${(m.growth * 100).toFixed(1)} %/h — plans are sized 1 h ahead · read in ${((performance.now() - t) / 1000).toFixed(1)} s · window ${m.window.mins.toFixed(0)} min · ${m.islands.filter(i => i.owned).length} islands · ${m.routes.filter(r => r.active).length} routes`, "ok");
         log(`${why}: ${file.name}, model built in ${((performance.now() - t) / 1000).toFixed(1)} s`);
     } catch (e) {
         status("Could not read the save: " + esc(e.message), "bad");

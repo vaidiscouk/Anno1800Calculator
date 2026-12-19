@@ -13,7 +13,7 @@
 //                      there and is flagged (sending it on would only overfill the destinations)
 (function (root) {
     "use strict";
-    const DEFAULTS = { bufferMin: 60, minStock: 50, refillMin: 120, round: 5, slotLimit: 100,
+    const DEFAULTS = { horizonMin: 60, bufferMin: 60, minStock: 50, refillMin: 120, round: 5, slotLimit: 100,
                        selfRefillMin: 10, unknownRefillMin: 20, reserveMargin: 1.5 };
 
     // Tonnes per cargo slot by ship type, with the "[Gameplay] Ship Capacity" mod (vanilla is 50 t).
@@ -72,7 +72,9 @@
                 const othersIn = 0;
                 // a hub sends goods on: count its route exports as part of its use
                 const passOn = planned ? (planned.get(d.aid + ":" + L.good) || 0) : c.routeOut;
-                const use = c.consumed + c.tobiasOut + c.traderOut + passOn;
+                // plan for what the island will use HORIZON minutes from now at its measured growth
+                const isl_ = isl.get(d.aid), grow = 1 + (isl_ && isl_.growth ? isl_.growth : (model.growth || 0)) * o.horizonMin / 60;
+                const use = c.consumed * grow + c.tobiasOut + c.traderOut + passOn;
                 const own = c.produced + c.tobiasIn + c.traderIn;
                 const base = Math.max(0, use - own);
                 const target = Math.max(o.minStock, (use - own) * o.bufferMin);

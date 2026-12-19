@@ -25,6 +25,12 @@
         return out;
     };
 
+    const avgOf = (snaps, tag) => {
+        const m = new Map();
+        for (const { s } of snaps) for (const [g, x] of flatMap(first(s, tag), true)) m.set(g, (m.get(g) || 0) + x / snaps.length);
+        return m;
+    };
+
     function statsOf(main) {
         const ah = first(main, "MetaGameManager", "EconomyStatisticManager", "History", "areaHistory");
         const out = new Map();
@@ -44,6 +50,9 @@
                 t0: a.t, t1: z.t,
                 stock0: flatMap(first(a.s, "AmountPerProduct")), stock1: flatMap(first(z.s, "AmountPerProduct")),
                 produced: gen, consumed: con, residents: flatMap(first(z.s, "AmountPerPopulation")),
+                residents0: flatMap(first(a.s, "AmountPerPopulation")),
+                // first and last 30 min of the window: how fast use is changing
+                usedEarly: avgOf(snaps.slice(1, 4), "ConsumptionPerProduct"), usedLate: avgOf(snaps.slice(-3), "ConsumptionPerProduct"),
             });
         }
         return out;
@@ -188,6 +197,15 @@
         model.ships = ships;
         model.transfers = transfers;
         model.maps = [...maps].map(([sguid, m]) => ({ sguid, region: REGION[sguid] || "?", islands: m.islands }));
+        // growth: residents per hour over the window (each island and the whole empire); never planned below 0
+        let r0 = 0, r1 = 0;
+        for (const i of model.islands) {
+            const h = i.window.mins / 60;
+            i.growth = i.residents0 > 50 && h > 0 ? Math.min(0.25, Math.max(0, (i.residents / i.residents0 - 1) / h)) : 0;
+            if (i.owned) { r0 += i.residents0; r1 += i.residents; }
+        }
+        model.growth = r0 > 0 ? Math.max(0, (r1 / r0 - 1) / (model.window.mins / 60)) : 0;
+        model.residents = r1;
         for (const i of model.islands) {
             const c = maps.get(i.sguid) && maps.get(i.sguid).centres.get(i.aid);
             i.pos = c ? { x: Math.round(c.x), z: Math.round(c.z) } : null;
@@ -258,6 +276,8 @@
             const name = a.city || "island " + a.aid;
             islands.push({ aid: a.aid, sguid: a.sguid, region: a.region, owned: a.owned, name: `${a.region} ${name}`,
                            window: { t0: w0, t1: w1, mins }, visits, minStock: a.minStock, fertility: a.fertility, residents: st ? [...st.residents.values()].reduce((s, x) => s + x, 0) : 0,
+                           residents0: st ? [...st.residents0.values()].reduce((s, x) => s + x, 0) : 0,
+                           usedEarly: st ? Object.fromEntries(st.usedEarly) : {}, usedLate: st ? Object.fromEntries(st.usedLate) : {},
                            goods: [...goods.values()].filter(c => c.stock || c.change || c.produced || c.routeIn || c.routeOut ||
                                                                   c.tobiasIn || c.tobiasOut || c.traderIn || c.traderOut) });
         }

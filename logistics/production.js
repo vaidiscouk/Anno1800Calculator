@@ -69,12 +69,13 @@
         for (const f of params.factories) for (const o of f.outputs || []) (makers.get(o.Product) || makers.set(o.Product, []).get(o.Product)).push(f);
 
         const tot = new Map();                                        // good -> totals + per island
-        const add = (g, k, x) => { const t = tot.get(g) || tot.set(g, { good: g, made: 0, used: 0, tobiasIn: 0, tobiasOut: 0, stock: 0, change: 0, islands: [] }).get(g); t[k] += x; return t; };
+        const add = (g, k, x) => { const t = tot.get(g) || tot.set(g, { good: g, made: 0, used: 0, usedNow: 0, tobiasIn: 0, tobiasOut: 0, stock: 0, change: 0, islands: [] }).get(g); t[k] += x; return t; };
         for (const i of model.islands) {
             if (!i.owned) continue;
             for (const c of i.goods) {
                 if (skip.has(c.good)) continue;
-                add(c.good, "made", c.produced); add(c.good, "used", c.consumed);
+                const grow = 1 + (i.growth || model.growth || 0) * (opt.horizonMin || 60) / 60;
+                add(c.good, "made", c.produced); add(c.good, "used", c.consumed * grow); add(c.good, "usedNow", c.consumed);
                 add(c.good, "tobiasIn", c.tobiasIn); add(c.good, "tobiasOut", c.tobiasOut);
                 add(c.good, "stock", c.stock);
                 const t = add(c.good, "change", c.change);
