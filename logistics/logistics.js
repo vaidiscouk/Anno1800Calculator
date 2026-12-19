@@ -218,12 +218,12 @@
 
         let html = `<p class="small text-muted">From <b>${esc(L.generated_from)}</b>. <b>Round trip</b> = average minutes between the ship's visits.
             <b>Load per trip</b> = tonnes carried per round trip ÷ ship capacity. <b>Destination</b> uses this calculator's balance, so editing islands updates it.
-            Ship types marked ? are inferred from slot counts.</p>
+            Ship types, speeds and cargo per slot come from the game's own data (and your mods) when the import was made with game_defs.json; speed is the game's base value before wind.</p>
             <table class="table table-sm"><thead><tr><th>Route</th><th>Ship</th><th class="text-right">Capacity</th>
             <th class="text-right">Round trip</th><th class="text-right">Carried</th><th class="text-right">Load per trip</th><th>Goods → destination balance</th><th>Suggestion</th></tr></thead><tbody>`;
         for (const r of routes) {
             html += `<tr><td><b>${esc(r.name)}</b><br><span class="small">${r.stops.map(esc).join(" → ")}</span></td>
-                <td>${r.ships.map(s => `${esc(s.name)}<br><span class="small text-muted">${esc(s.type)}, ${s.slots} slots</span>`).join("<br>") || "–"}</td>
+                <td>${r.ships.map(s => `${esc(s.name)}<br><span class="small text-muted">${esc(s.type)}, ${s.slots} slots${s.speed ? ", speed " + s.speed : ""}</span>`).join("<br>") || "–"}</td>
                 <td class="text-right">${r.capacity ? fmt(r.capacity, 0) + " t" : "–"}</td>
                 <td class="text-right">${r.round_trip_min != null ? fmt(r.round_trip_min) + " min" : "–"}</td>
                 <td class="text-right">${fmt(r.carried)} t/min</td>

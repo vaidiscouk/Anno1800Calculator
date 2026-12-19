@@ -68,28 +68,54 @@ def archive_number(fn):
 
 
 def ships(assets_path):
-    """Every asset that moves (Walking/ForwardSpeed): ships, airships, warships."""
-    defs = {}
+    """Every unit that moves (ships, airships, warships), with inheritance resolved:
+    many variants only name a BaseAssetGUID and change a few values."""
+    raw, base_of = {}, {}
     for _, el in ET.iterparse(assets_path, events=("end",)):
         if el.tag != "Asset":
             continue
         v = el.find("Values")
-        fs = v.find("Walking/ForwardSpeed") if v is not None else None
         guid = v.findtext("Standard/GUID") if v is not None else None
-        if fs is not None and guid:
+        if guid:
+            b = el.findtext("BaseAssetGUID")
             w = v.find("Walking")
-            defs[guid] = {
+            ic = v.find("ItemContainer")
+            rec = {
                 "guid": int(guid),
                 "template": el.findtext("Template"),
                 "name": v.findtext("Standard/Name"),
                 "english": v.findtext("Text/LocaText/English/Text"),
-                "forward_speed": float(fs.text),
-                "wind_min_factor": w.findtext("WindMinSlowdownFactor"),
-                "wind_max_factor": w.findtext("WindMaxSpeedupFactor"),
-                "slots": v.findtext("ItemContainer/SlotCount"),
-                "item_sockets": v.findtext("ItemContainer/SocketCount"),
+                "forward_speed": w.findtext("ForwardSpeed") if w is not None else None,
+                "wind_min_factor": w.findtext("WindMinSlowdownFactor") if w is not None else None,
+                "wind_max_factor": w.findtext("WindMaxSpeedupFactor") if w is not None else None,
+                "slots": ic.findtext("SlotCount") if ic is not None else None,
+                "stack_limit": ic.findtext("StackLimit") if ic is not None else None,
+                "item_sockets": ic.findtext("SocketCount") if ic is not None else None,
             }
+            if rec["forward_speed"] is not None or b:
+                raw[guid] = rec
+                if b:
+                    base_of[guid] = b
         el.clear()
+
+    def resolve(g, seen=()):
+        r = dict(raw[g])
+        b = base_of.get(g)
+        if b and b in raw and b not in seen:
+            parent = resolve(b, seen + (g,))
+            for k, val in parent.items():
+                if r.get(k) in (None, "") and k != "guid":
+                    r[k] = val
+        return r
+
+    defs = {}
+    for g in raw:
+        r = resolve(g)
+        if r.get("forward_speed") is None:
+            continue
+        r["forward_speed"] = float(r["forward_speed"])
+        r["base"] = base_of.get(g)
+        defs[g] = r
     return defs
 
 

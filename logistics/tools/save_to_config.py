@@ -13,7 +13,7 @@ Island names are prefixed with the region (OW, NW, CT, AR, EN) because the game 
 the same name in several regions and the calculator needs unique names.
 
 Usage:
-  python save_to_config.py <save.a7s> <your_exported_config.json> <out.json>
+  python save_to_config.py <save.a7s> <your_exported_config.json> <out.json> [game_defs.json] [mods folder]
 Then: calculator > Import config > pick out.json.  The import REPLACES the calculator's
 current data, so export a backup first.
 """
@@ -183,6 +183,59 @@ SHIP_TYPES = {
     1059: ("Pegasus?", "air", 100), 1654: ("Harpy?", "air", 100), 1655: ("Manticore?", "air", 100),
 }
 
+GAME_DEFS = {}        # guid -> definition from game_defs.json (extract_game_data)
+MOD_STACK = {}        # guid -> StackLimit raised by mods
+MOD_STACK_TEMPLATES = {}   # template -> StackLimit raised by mods (e.g. all AirShips)
+
+def load_defs(defs_path, mods_dir):
+    """Game definitions + cargo-per-slot changes from mods (ModOp merges of StackLimit)."""
+    import xml.etree.ElementTree as ET
+    if defs_path and os.path.exists(defs_path):
+        GAME_DEFS.update(json.load(open(defs_path, encoding="utf-8"))["ships"])
+    if not mods_dir or not os.path.isdir(mods_dir):
+        return
+    for dp, _, fs in os.walk(mods_dir):
+        for fn in fs:
+            if not fn.endswith(".xml"):
+                continue
+            try:
+                root = ET.parse(os.path.join(dp, fn)).getroot()
+            except Exception:
+                continue
+            for op in root.iter("ModOp"):
+                lim = op.findtext("StackLimit")
+                if lim is None:
+                    continue
+                lim = int(lim)
+                for g in (op.get("GUID") or "").split(","):
+                    if g.strip():
+                        MOD_STACK[g.strip()] = max(MOD_STACK.get(g.strip(), 0), lim)
+                for tpl in re.findall(r"Template\s*=\s*'([^']+)'", op.get("Path") or ""):
+                    MOD_STACK_TEMPLATES[tpl] = max(MOD_STACK_TEMPLATES.get(tpl, 0), lim)
+
+def ship_type(g, slots):
+    """(type name, propulsion, t per slot) from the game's own data when available."""
+    d = GAME_DEFS.get(str(g))
+    if not d:
+        typ, prop, per, speed = ship_type(g, slots)
+        return typ, prop, per, None
+    tpl = d.get("template") or ""
+    prop = "air" if "AirShip" in tpl else ("sail" if (d.get("wind_max_factor") or "1") not in ("1", "1.0") else "steam")
+    per = int(d.get("stack_limit") or 50)                      # game default is 50 t per slot
+    per = max(per, MOD_STACK.get(str(g), 0), MOD_STACK.get(str(d.get("base")), 0), MOD_STACK_TEMPLATES.get(tpl, 0))
+    if "Oil Tanker" in (d.get("english") or ""):
+        per = max(per, MOD_STACK.get("100853", 0))
+    name = (d.get("english") or d.get("name") or str(g)).strip()
+    # New World airships have their own names (e.g. Quetzalcoatl); add the class they copy (Zephyr)
+    internal = d.get("name") or ""
+    if "_SA(" in internal:
+        twin = internal.replace("_SA(", "_Passage(")
+        for o in GAME_DEFS.values():
+            if (o.get("name") or "").replace("_PassageTrade)", "_Passage(Trade)") == twin:
+                name += f" ({(o.get('english') or '').strip()} class)"
+                break
+    return name, prop, per, d.get("forward_speed")
+
 def read_ships(am, sguid):
     out = []
     aom = am.first("AreaObjectManager")
@@ -201,13 +254,13 @@ def read_ships(am, sguid):
             continue
         g = i32(o.first("guid").value)
         slots = len([c for c in sl.children if c.name == "t1"])
-        typ, prop, per = SHIP_TYPES.get(g, (f"Unknown ({g})", "?", None))
+        typ, prop, per, speed = ship_type(g, slots)
         nm = o.first("Nameable") and o.first("Nameable").first("VehicleName")
         ptv = o.first("PropertyTradeRouteVehicle")
         rid = ptv.first("TradeRouteID") if ptv is not None else None
         out.append({"name": nm.value.decode("utf-16-le") if nm else "", "guid": g, "type": typ,
                     "propulsion": prop, "slots": slots, "t_per_slot": per,
-                    "capacity": per * slots if per else None, "session": sguid,
+                    "capacity": per * slots if per else None, "speed": speed, "session": sguid,
                     "route": i32(rid.value) if rid is not None else None})
     return out
 
@@ -331,6 +384,8 @@ def build_config(islands, flow_list, base):
 
 if __name__ == "__main__":
     save, base_cfg, out = sys.argv[1], sys.argv[2], sys.argv[3]
+    # optional: game_defs.json from extract_game_data, and your mods folder
+    load_defs(sys.argv[4] if len(sys.argv) > 4 else None, sys.argv[5] if len(sys.argv) > 5 else None)
     base = json.load(open(base_cfg, encoding="utf-8"))
     islands, names, route_defs, ships, maps = read_save(save)
     fl = flows(islands, names)
