@@ -37,6 +37,7 @@
         <button class="tab" data-tab="plan">Load plan</button>
         <button class="tab" data-tab="prod">Production</button>
         <button class="tab" data-tab="ships">Ships</button>
+        <button class="tab" data-tab="hubs">Hubs</button>
         &nbsp; <select id="good"></select> <select id="island" style="display:none"></select> <select id="route" style="display:none"></select>
         &nbsp; <label><input type="checkbox" id="hide-small" checked> hide rows under 0.1 t/min</label>
     </p>
@@ -59,6 +60,7 @@
 <script src="./production.js"></script>
 <script src="./ships.js"></script>
 <script src="./shipchoice.js"></script>
+<script src="./hub.js"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -70,7 +72,7 @@ const PNAME = new Map((window.params ? params.products : []).map(p => [p.guid, (
 const pname = g => PNAME.get(g) || "#" + g;
 const SKIP = new Set([1010017]);                  // coins
 
-let model = null, tab = "good", plan = null, prod = null, shipPlan = null;
+let model = null, tab = "good", plan = null, prod = null, shipPlan = null, hubNet = null;
 
 // ---------------- views ----------------
 const COLS = [["stock", "Stock (t)"], ["change", "Change"], ["produced", "Made"], ["consumed", "Used"],
@@ -103,11 +105,13 @@ function render() {
     $("#good").style.display = tab === "good" ? "" : "none";
     $("#island").style.display = tab === "island" ? "" : "none";
     $("#route").style.display = tab === "plan" ? "" : "none";
-    $("#hide-small").parentElement.style.display = ["plan", "prod", "ships"].includes(tab) ? "none" : "";
+    $("#hide-small").parentElement.style.display = ["plan", "prod", "ships", "hubs"].includes(tab) ? "none" : "";
+    $("#good").style.display = tab === "good" || tab === "hubs" ? "" : "none";
     const isl = new Map(model.islands.map(i => [i.aid, i]));
     if (tab === "plan") return renderPlan(isl);
     if (tab === "prod") return renderProd();
     if (tab === "ships") return renderShips();
+    if (tab === "hubs") return renderHubs();
     if (tab === "good") {
         const g = +$("#good").value;
         const rows = [];
@@ -274,6 +278,58 @@ function renderShips() {
     $("#ships").innerHTML = "";
 }
 
+// ---------------- hubs ----------------
+const REG_LABEL = { OW: "Old World", NW: "New World", CT: "Cape Trelawney", EN: "Enbesa", AR: "Arctic" };
+function regionMap(region, links, hubs, users, makers) {
+    const mp = model.maps.find(m => m.region === region); if (!mp) return "";
+    const own = model.islands.filter(i => i.region === region && i.owned && i.pos);
+    const pts = mp.islands.map(t => [t.x, t.z]).concat(own.map(i => [i.pos.x, i.pos.z]));
+    const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
+    const x0 = Math.min(...xs) - 150, x1 = Math.max(...xs) + 150, z0 = Math.min(...zs) - 150, z1 = Math.max(...zs) + 150;
+    const W = 460, Hh = Math.round(W * (z1 - z0) / (x1 - x0));
+    const X = x => (x - x0) / (x1 - x0) * W, Z = z => Hh - (z - z0) / (z1 - z0) * Hh;    // north up
+    let g = `<svg width="${W}" height="${Hh}" style="background:#eaf2f8;border:1px solid #ccd;margin:4px 8px 8px 0">`;
+    for (const t of mp.islands) if (!t.aid) g += `<circle cx="${X(t.x)}" cy="${Z(t.z)}" r="${t.size / (x1 - x0) * W / 2}" fill="#d8d8d0"/>`;
+    const maxF = Math.max(1, ...links.map(l => l.flow));
+    for (const l of links) if (l.from.region === region && l.to.region === region)
+        g += `<line x1="${X(l.from.pos.x)}" y1="${Z(l.from.pos.z)}" x2="${X(l.to.pos.x)}" y2="${Z(l.to.pos.z)}" stroke="#1d3b53" stroke-opacity=".6" stroke-width="${1 + 6 * l.flow / maxF}"><title>${esc(l.from.name)} → ${esc(l.to.name)}: ${l.flow.toFixed(1)} t/min</title></line>`;
+    for (const i of own) {
+        const isHub = hubs.some(h => h.aid === i.aid), isU = users.has(i.aid), isM = makers.has(i.aid);
+        const col = isHub ? "#c62828" : isM ? "#2e7d32" : isU ? "#1565c0" : "#777";
+        g += `<circle cx="${X(i.pos.x)}" cy="${Z(i.pos.z)}" r="${isHub ? 8 : 5}" fill="${col}"><title>${esc(i.name)}</title></circle>`;
+        if (isHub || isU || isM) g += `<text x="${X(i.pos.x) + 9}" y="${Z(i.pos.z) + 4}" font-size="11">${esc(i.name.replace(/^\w\w /, ""))}</text>`;
+    }
+    return g + `</svg>`;
+}
+function renderHubs() {
+    const g = +$("#good").value;
+    const r = AnnoHub.compare(model, g);
+    const cur = model.routes.filter(x => x.active).length;
+    let h = `<h3>Whole network</h3><p class="note">All goods together, 1 h ahead. Routes = distinct island-to-island links, because one route
+        carries several goods. Ship work = tonnes × minutes at sea per minute of supply (Clipper speed; crossings between regions measured).
+        The hub in each region is the island that uses or passes on the most goods today.</p>
+        <table><tr><th>Layout</th><th>Routes</th><th>Ship work</th><th>Hubs</th></tr>
+        <tr><td>As now</td><td>${cur}</td><td class="dim">–</td><td></td></tr>
+        <tr><td>${esc(hubNet.direct.name)}</td><td>${hubNet.direct.routes}</td><td>${Math.round(hubNet.direct.tonmin)}</td><td></td></tr>
+        <tr><td><b>${esc(hubNet.viaHub.name)}</b></td><td><b>${hubNet.viaHub.routes}</b></td><td>${Math.round(hubNet.viaHub.tonmin)}</td>
+        <td style="text-align:left">${hubNet.hubs.map(x => esc(x.name)).join(", ")}</td></tr></table>
+        <p>Busiest hub links: ${hubNet.viaHub.links.slice().sort((a, b) => b.flow - a.flow).slice(0, 6).map(l => `${esc(l.from.name)} → ${esc(l.to.name)} ${l.flow.toFixed(0)} t/min (${l.goods.size} goods)`).join("; ")}</p>`;
+    h += `<h3>${esc(pname(g))}</h3>`;
+    if (!r.options.length) { $("#table").innerHTML = h + "<p>Not made and used on different islands, nothing to compare.</p>"; $("#ships").innerHTML = ""; return; }
+    h += `<p class="note">Made (spare): ${r.makers.map(m => `${esc(m.i.name)} ${m.rate.toFixed(1)}`).join(", ")} = ${r.made.toFixed(1)} t/min.
+        Needed in 1 h: ${r.users.map(u => `${esc(u.i.name)} ${u.rate.toFixed(1)}`).join(", ")} = ${r.total.toFixed(1)} t/min.</p>
+        <table><tr><th>Layout</th><th>Routes</th><th>Ship work</th><th>Longest delivery</th></tr>` +
+        r.options.map(o => `<tr class="${o === r.best ? "warn" : ""}"><td style="text-align:left">${o === r.best ? "<b>" : ""}${esc(o.name)}${o === r.best ? " (suggested)</b>" : ""}</td><td>${o.routes}</td><td>${Math.round(o.tonmin)}</td><td>${o.longest.toFixed(1)} min</td></tr>`).join("") + "</table>";
+    const show = r.best || r.options[0];
+    const users = new Set(r.users.map(u => u.i.aid)), makers = new Set(r.makers.map(m => m.i.aid));
+    const regions = [...new Set(show.legs.flatMap(l => [l.from.region, l.to.region]))];
+    h += `<p><b>Map: ${esc(show.name)}</b> <span class="dim">(red hub, green makes it, blue uses it; line width = t/min)</span></p>` +
+         regions.map(rg => `<div style="display:inline-block;vertical-align:top"><div>${REG_LABEL[rg] || rg}</div>${regionMap(rg, show.legs, show.hubs || [], users, makers)}</div>`).join("");
+    const crossL = show.legs.filter(l => l.from.region !== l.to.region);
+    if (crossL.length) h += `<p>Between regions: ${crossL.map(l => `${esc(l.from.name)} → ${esc(l.to.name)} ${l.flow.toFixed(1)} t/min`).join("; ")}</p>`;
+    $("#table").innerHTML = h; $("#ships").innerHTML = "";
+}
+
 function fillPickers() {
     const goods = new Map();
     for (const i of model.islands) for (const c of i.goods) if (!SKIP.has(c.good)) goods.set(c.good, (goods.get(c.good) || 0) + c.produced + c.routeIn + c.tobiasIn);
@@ -302,6 +358,7 @@ async function load(file, why) {
         plan = AnnoPlanner.plan(m);
         prod = window.params ? AnnoProduction.check(m, params) : [];
         shipPlan = AnnoShipChoice.choose(m, plan);
+        hubNet = AnnoHub.network(m);
         fillPickers(); render();
         $("#view").style.display = "";
         const end = new Date(file.lastModified);
