@@ -11,9 +11,12 @@
 // For each short good the page compares
 //   build:  buildings for the good and its input chain (recipe, 100 % productivity)
 //   trade:  the export good's buildings needed to pay for it, at a Docklands island with spare of it
-// and suggests the option with fewer buildings.
+// Vaidis's rule (20/12/2026): Tobias is a bridge while a chain is being built, and the lasting
+// source for goods whose chain runs through Enbesa or the Arctic. Existing contracts are reviewed:
+// end, reduce, raise or keep, from what the empire would be short of without them.
 (function (root) {
     "use strict";
+    const HARD_REGIONS = new Set([114327, 160001]);       // Enbesa, Arctic
 
     function rates(model, params) {
         const EW = new Map(params.products.map(p => [p.guid, p.exchangeWeight]));
@@ -45,17 +48,17 @@
     // buildings to make `rate` t/min of good g, including its inputs (recipe, 100 %), up to 4 levels deep
     function chain(params, g, rate, depth = 0, seen = new Set()) {
         const f = params.factories.find(x => (x.outputs || []).some(o => o.Product === g) && x.tpmin && /^[A-Z]/.test(x.name || ""));
-        if (!f || depth > 4 || seen.has(g)) return { buildings: 0, list: [] };
+        if (!f || depth > 4 || seen.has(g)) return { buildings: 0, list: [], regions: [] };
         seen.add(g);
         const out = f.outputs.find(o => o.Product === g).Amount || 1;
         const n = rate / (f.tpmin * out);
-        let buildings = Math.ceil(n), list = [{ factory: f.name, n: Math.ceil(n) }];
+        let buildings = Math.ceil(n), list = [{ factory: f.name, n: Math.ceil(n), region: f.region }];
         for (const i of f.inputs || []) {
             if (typeof i.Amount !== "number") continue;
             const sub = chain(params, i.Product, n * f.tpmin * i.Amount, depth + 1, seen);
             buildings += sub.buildings; list = list.concat(sub.list);
         }
-        return { buildings, list };
+        return { buildings, list, regions: [...new Set(list.map(l => l.region).filter(Boolean))] };
     }
 
     // prod: production check results; model: network model
@@ -99,15 +102,43 @@
                                covered: Math.min(1, free / send), buildings: payChain.buildings, list: payChain.list, key: s.island.aid + ":" + s.good };
                 if (!best || opt_.buildings < best.buildings || (opt_.buildings === best.buildings && opt_.sendRate < best.sendRate)) best = opt_;
             }
-            const suggest = best && best.buildings < build.buildings ? "trade" : "build";
-            if (suggest === "trade") left.set(best.key, Math.max(0, (left.get(best.key) || 0) - best.sendRate));
-            out.push({ good: p.good, need, build, trade: best, suggest });
+            // Tobias for good where the chain runs through Enbesa or the Arctic (complicated to import);
+            // otherwise Tobias bridges the gap now while the chain is built, then the contract ends
+            const hard = (build.regions || []).some(r => HARD_REGIONS.has(r));
+            const suggest = !best ? "build" : hard ? "tobias" : "bridge";
+            if (best) left.set(best.key, Math.max(0, (left.get(best.key) || 0) - best.sendRate));
+            out.push({ good: p.good, need, build, trade: best, suggest, hard,
+                       hardRegions: (build.regions || []).filter(r => HARD_REGIONS.has(r)) });
         }
-        out.sort((a, b) => (b.suggest === "trade") - (a.suggest === "trade") || b.need - a.need);
+        const order = { tobias: 0, bridge: 1, build: 2 };
+        out.sort((a, b) => order[a.suggest] - order[b.suggest] || b.need - a.need);
         out.rates = R;
+        out.review = review(model, params, prod);
         return out;
     }
 
-    const api = { compare, rates, chain };
+    // Your contracts: is each import still needed, 1 h ahead, if Tobias stopped bringing it?
+    //   needed per visit = (used − made without Tobias) × 20 min × 1.1, per Docklands share
+    function review(model, params, prod) {
+        const P = new Map(prod.map(x => [x.good, x]));
+        const byGood = new Map();
+        for (const c of (model.contracts || []).filter(c => c.active)) (byGood.get(c.get) || byGood.set(c.get, []).get(c.get)).push(c);
+        const out = [];
+        for (const [g, cs] of byGood) {
+            const x = P.get(g);
+            const ownGap = x ? Math.max(0, x.used + x.tobiasOut - x.made) : null;      // t/min Tobias must cover
+            const now = cs.reduce((t, c) => t + c.getAmount, 0);                          // per visit, all docks
+            const needVisit = ownGap == null ? null : Math.ceil(ownGap * 20 * 1.1 / 10) * 10;
+            const chainInfo = chain(params, g, 1);
+            const hard = (chainInfo.regions || []).some(r => HARD_REGIONS.has(r));
+            const verdict = needVisit == null ? "unknown" : needVisit === 0 ? "end" : needVisit < now * 0.8 ? "reduce" : needVisit > now * 1.1 ? "raise" : "keep";
+            out.push({ good: g, contracts: cs, perVisitNow: now, perVisitNeeded: needVisit, verdict, hard });
+        }
+        const o = { end: 0, reduce: 1, raise: 2, keep: 3, unknown: 4 };
+        out.sort((a, b) => o[a.verdict] - o[b.verdict]);
+        return out;
+    }
+
+    const api = { compare, rates, chain, review };
     if (typeof module === "object" && module.exports) module.exports = api; else root.AnnoTobias = api;
 })(typeof window !== "undefined" ? window : globalThis);

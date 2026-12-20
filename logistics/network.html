@@ -375,7 +375,7 @@ function renderTobias() {
         the whole chain by recipe at 100 %. Tobias calls every 20 minutes, so a contract is set per visit (amounts below). Spare goods
         are used up as they are offered, most-needed goods first. Raw goods made at a Docklands island (e.g. Quartz Sand) are also offered:
         their cost is the extra pits or farms to make them.</p>
-        <table><tr><th>Short good</th><th>Short (t/min)</th><th>Build it</th><th>Trade for it</th><th>Per Tobias visit</th><th>Suggested</th></tr>`;
+        <table><tr><th>Short good</th><th>Short (t/min)</th><th>Build it</th><th>Trade for it</th><th>Per Tobias visit</th><th>Plan</th></tr>`;
     for (const x of r) {
         const t = x.trade;
         const bl = x.build.list.filter(l => l.n > 0).map(l => `${l.n} ${esc(l.factory)}`).join(", ");
@@ -384,9 +384,28 @@ function renderTobias() {
         h += `<tr class="${x.suggest === "trade" ? "warn" : ""}"><td>${esc(pname(x.good))}</td><td>${x.need.toFixed(1)}</td>` +
              `<td style="text-align:left;white-space:normal;max-width:320px">${x.build.buildings} buildings${bl ? ": " + bl : ""}</td>` +
              `<td style="text-align:left;white-space:normal;max-width:360px">${tl}</td>` +
-             `<td>${t ? `${Math.ceil(t.perVisit)} → ${Math.round(t.getPerVisit)} t` : ""}</td><td><b>${x.suggest}</b></td></tr>`;
+             `<td>${t ? `${Math.ceil(t.perVisit)} → ${Math.round(t.getPerVisit)} t` : ""}</td>` +
+             `<td style="text-align:left;white-space:normal;max-width:220px"><b>${x.suggest === "tobias" ? "Tobias, keep" : x.suggest === "bridge" ? "Tobias now, then build" : "build"}</b>` +
+             (x.suggest === "tobias" ? `<br><span class="dim">chain needs ${x.hardRegions.map(r => REGION_NAME.get(r) || r).join(" and ")}</span>` : "") + `</td></tr>`;
     }
-    $("#table").innerHTML = h + "</table>"; $("#ships").innerHTML = "";
+    h += "</table>";
+    // review of the contracts you have
+    const rv = r.review;
+    if (rv && rv.length) {
+        const docks = new Map(model.islands.map(i => [i.aid, i.name]));
+        h += `<h3>Your contracts: still needed?</h3><p class="note">For each good Tobias brings: what the empire would be short of
+            without him, 1 h ahead, turned into tonnes per 20-minute visit (+10 %). "End" means your own production now covers it,
+            which is the point of a bridge contract. Goods whose chain needs Enbesa or the Arctic are marked; those can stay.</p>
+            <table><tr><th>Good</th><th>Contracts (Docklands: send → get per visit)</th><th>Brings now per visit</th><th>Needed per visit</th><th>Advice</th></tr>`;
+        for (const v of rv) {
+            const cs = v.contracts.map(c => `${esc(docks.get(c.aid) || c.aid)}: ${c.outAmount} ${esc(pname(c.out))} → ${c.getAmount}`).join("<br>");
+            const adv = { end: "end it: own production covers this", reduce: `reduce to ~${v.perVisitNeeded} t`, raise: `raise to ~${v.perVisitNeeded} t`, keep: "keep", unknown: "?" }[v.verdict];
+            h += `<tr class="${v.verdict === "end" ? "warn" : ""}"><td>${esc(pname(v.good))}${v.hard ? ' <span class="dim">(Enbesa/Arctic chain)</span>' : ""}</td>` +
+                 `<td style="text-align:left">${cs}</td><td>${v.perVisitNow}</td><td>${v.perVisitNeeded == null ? "?" : v.perVisitNeeded}</td><td style="text-align:left"><b>${adv}</b></td></tr>`;
+        }
+        h += "</table>";
+    }
+    $("#table").innerHTML = h; $("#ships").innerHTML = "";
 }
 
 function fillPickers() {
