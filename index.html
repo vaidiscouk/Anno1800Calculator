@@ -69,6 +69,11 @@
     ul.ship { margin:6px 0; padding-left:20px; }
     svg text { fill: var(--text); }
     #status p { margin:4px 0; }
+    .fleet { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:10px; margin:8px 0 16px; }
+    .fleet-card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px; text-align:center; }
+    .fleet-card img { height:86px; } .fleet-card.none { opacity:.45; }
+    .fc-name { font:600 15px Georgia,serif; color:var(--head); margin-top:4px; } .fc-n { color:var(--accent); font-weight:600; margin:2px 0 6px; }
+    .fc-spec { display:flex; flex-wrap:wrap; gap:4px 10px; justify-content:center; font-size:12px; color:var(--dim); }
     #welcome { max-width: 1100px; }
     .wl-hero { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 22px 26px; margin: 6px 0 14px; }
     .wl-hero h2 { margin: 0 0 8px; font: 600 24px/1.25 Georgia, serif; color: var(--head); }
@@ -186,14 +191,14 @@
 
 <script src="./logistics/vendor/fflate.min.js"></script>
 <script src="./js/params.js"></script>
-<script src="./logistics/annosave.js?v=b3"></script>
-<script src="./logistics/model.js?v=b3"></script>
-<script src="./logistics/planner.js?v=b3"></script>
-<script src="./logistics/production.js?v=b3"></script>
-<script src="./logistics/ships.js?v=b3"></script>
-<script src="./logistics/shipchoice.js?v=b3"></script>
-<script src="./logistics/hub.js?v=b3"></script>
-<script src="./logistics/tobias.js?v=b3"></script>
+<script src="./logistics/annosave.js?v=b4"></script>
+<script src="./logistics/model.js?v=b4"></script>
+<script src="./logistics/planner.js?v=b4"></script>
+<script src="./logistics/production.js?v=b4"></script>
+<script src="./logistics/ships.js?v=b4"></script>
+<script src="./logistics/shipchoice.js?v=b4"></script>
+<script src="./logistics/hub.js?v=b4"></script>
+<script src="./logistics/tobias.js?v=b4"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -415,10 +420,26 @@ function renderProd() {
 }
 
 // ---------------- ship choice ----------------
+const SHIP_IMG = s => s && s.icon ? `./logistics/img/ships/${s.icon}.png` : "";
+const shipImg = (s, h = 30) => s && s.icon ? `<img src="${SHIP_IMG(s)}" alt="" style="height:${h}px;vertical-align:middle;margin-right:4px">` : "";
+const SHIP_BY_NAME = () => { const m = {}; for (const s of Object.values(AnnoShips.SHIPS)) if (!m[s.name]) m[s.name] = s; return m; };
+function fleetCards() {
+    const SH = AnnoShips.SHIPS, count = {};
+    for (const s of model.ships || []) { const t = SH[s.guid]; if (t) count[t.name] = (count[t.name] || 0) + 1; }
+    const seen = new Set();
+    return `<div class="fleet">` + Object.values(SH).filter(s => !seen.has(s.name) && seen.add(s.name)).map(s => {
+        const n = count[s.name] || 0;
+        return `<div class="fleet-card ${n ? "" : "none"}"><img src="${SHIP_IMG(s)}" alt="">
+            <div class="fc-name">${esc(s.name)}${s.air ? ' <span class="dim">· airship</span>' : ""}</div>
+            <div class="fc-n">${n ? n + " in fleet" : "none"}</div>
+            <div class="fc-spec"><span title="slots × tonnes">📦 ${s.slots} × ${s.t} t</span><span title="speed">⚡ ${s.speed}</span>
+            <span title="loading speed">⏱ ${Math.round(s.loading * 100)} %</span><span title="upkeep">💰 ${s.upkeep}</span></div></div>`;
+    }).join("") + `</div>`;
+}
 function renderShips() {
-    const SH = AnnoShips.SHIPS;
+    const SH = AnnoShips.SHIPS, BYN = SHIP_BY_NAME();
     const shipsTxt = list => { const c = {}; for (const s of list) { const n = SH[s.guid] ? SH[s.guid].name : "#" + s.guid; c[n] = (c[n] || 0) + 1; }
-                               return Object.entries(c).map(([n, k]) => (k > 1 ? k + "× " : "") + n).join(" + ") || "none in a region now"; };
+                               return Object.entries(c).map(([n, k]) => shipImg(BYN[n]) + (k > 1 ? k + "× " : "") + esc(n)).join(" + ") || '<span class="dim">none in a region now</span>'; };
     let h = `<p class="note">For each route: what it has to carry (from the load plan), the ship(s) on it now, and the cheapest ship type
         and count by upkeep that carries it with 20 % to spare, using as few ships as possible: at most 2 per route, and a second ship
         only if it saves more than 750 upkeep, so ports stay clear and routes run smoothly. Current ships are judged on their measured round trip (items included);
@@ -429,17 +450,18 @@ function renderShips() {
         <th>Cheapest that does it</th><th>Upkeep</th><th>Saving</th><th>Other options</th></tr>`;
     for (const r of shipPlan) {
         const b = r.best;
-        const opt = r.options.slice(1).map(o => `${o.n}× ${esc(o.name)} (${o.upkeep})`).join(", ");
+        const opt = r.options.slice(1).map(o => `<span style="white-space:nowrap">${shipImg(BYN[o.name], 20)}${o.n}× ${esc(o.name)} (${o.upkeep})</span>`).join(" ");
         h += `<tr class="${r.short ? "warn" : ""}"><td>${esc(r.route.name)}${r.betweenRegions ? ' <span class="dim">(between regions)</span>' : ""}</td><td>${r.needT.toFixed(1)}</td><td>${r.goods}</td>` +
-             `<td style="text-align:left">${esc(shipsTxt(r.current.ships))}</td><td>${r.current.upkeep}</td><td>${r.current.capacity.toFixed(1)}</td>` +
+             `<td style="text-align:left;white-space:nowrap">${shipsTxt(r.current.ships)}</td><td>${r.current.upkeep}</td><td>${r.current.capacity.toFixed(1)}</td>` +
              `<td>${r.current.roundTrip.toFixed(1)} min</td>` +
-             (b ? `<td style="text-align:left"><b>${b.n}× ${esc(b.name)}</b>${b.measured ? "" : ` <span class="dim">(~${b.roundTrip.toFixed(1)} min trip${b.pier > 0.3 ? `, ${b.pier.toFixed(1)} at piers` : ""})</span>`}</td><td>${b.upkeep}</td>` +
+             (b ? `<td style="text-align:left;white-space:nowrap">${shipImg(BYN[b.name])}<b>${b.n}× ${esc(b.name)}</b>${b.measured ? "" : ` <span class="dim">(~${b.roundTrip.toFixed(1)} min trip${b.pier > 0.3 ? `, ${b.pier.toFixed(1)} at piers` : ""})</span>`}</td><td>${b.upkeep}</td>` +
                   `<td>${r.saving > 0 ? `<span class="pos">${r.saving}</span>` : r.saving < 0 ? `<span class="neg">${r.saving}</span>` : `<span class="dim">0</span>`}</td>`
                 : `<td colspan="3" class="dim">${r.betweenRegions ? "between regions: not sized yet" : "no option fits"}</td>`) +
              `<td style="text-align:left;white-space:normal;max-width:300px">${opt}</td></tr>`;
     }
     const tot = shipPlan.reduce((s, r) => s + Math.max(0, r.saving), 0);
-    $("#table").innerHTML = `<p><b>Possible upkeep saving: ${tot.toLocaleString("en-GB")}</b> (sum of positive savings)</p>` + h + "</table>";
+    $("#table").innerHTML = `<h3>Your fleet and the ship types</h3>` + fleetCards() +
+        `<p><b>Possible upkeep saving: ${tot.toLocaleString("en-GB")}</b> (sum of positive savings)</p>` + h + "</table>";
     $("#ships").innerHTML = "";
 }
 
