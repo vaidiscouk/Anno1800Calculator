@@ -20,6 +20,14 @@ python save_to_config.py "<path>\Autosave 945.a7s" <your_exported_config.json> c
 Saves are in `Documents\Anno 1800\accounts\<id>\<profile>\`. Python 3, standard library only.
 Import replaces the calculator's current data, so export a backup first.
 
+## Save comparison (index.html → Planning → Save comparison)
+
+Every save the planner reads is summarised (`compare.js`, a few KB each) and kept in the browser's
+IndexedDB (`anno-snaps`, newest 200). The tab compares the current save with the last one, 20 min,
+1 h or 2 h ago, any kept save, or an older autosave read on demand: residents, goods short, routes
+that can't keep up, ship upkeep, goods that got better or worse with the reason, and the buildings,
+routes, ships and Tobias contracts that changed.
+
 ## Planned
 
 - Ships tab: fleet, routes, round trips, capacity against the flow each route has to carry.

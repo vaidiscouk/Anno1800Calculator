@@ -109,6 +109,16 @@
     .gp-card .big { font-weight:700; font-size:17px; margin-left:auto; text-align:right; white-space:nowrap; }
     .gp-card .sub { color:var(--dim); font-size:12px; }
     tr.sel td { background:var(--panel2); } tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+    .chips { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:14px; }
+    .chip { border-radius:16px; padding:6px 14px; border-color:var(--line); color:var(--text); }
+    .chip.on { background:var(--accent); border-color:var(--accent); color:#0b1720; font-weight:600; }
+    .chip:disabled { opacity:.4; cursor:default; }
+    .cmp-kpi .from { color:var(--dim); } .cmp-kpi .val { font-size:26px; } .cmp-kpi .d { font-size:12px; font-weight:600; }
+    .cmp-row { display:flex; align-items:center; gap:10px; background:var(--panel2); border-radius:6px; padding:7px 10px; margin:0 0 6px; cursor:pointer; }
+    .cmp-row:hover { outline:1px solid var(--line); }
+    .cmp-row img { width:26px; height:26px; object-fit:contain; } .cmp-row .w { flex:1; min-width:0; } .cmp-row .w div { color:var(--dim); font-size:12px; }
+    .cmp-next { background:rgba(229,103,92,.13); border-radius:8px; padding:10px 12px; cursor:pointer; }
+    .cmp-next div { color:var(--dim); font-size:12px; margin-top:3px; }
     /* sticky filter bar and table headings (kept last so they win over the rules above) */
     #filters { position:sticky; top:0; z-index:4; background:var(--bg); }
     th { top:var(--fh, 0px); z-index:2; }
@@ -133,6 +143,8 @@
         <button class="tab" data-tab="tobias" title="Tobias"><i>⚓</i><span>Tobias</span></button>
         <div class="grp">World</div>
         <button class="tab" data-tab="maps" title="Maps"><i>🗺</i><span>Maps</span></button>
+        <div class="grp">Planning</div>
+        <button class="tab" data-tab="compare" title="Save comparison"><i>⇄</i><span>Save comparison</span></button>
         <hr>
         <a class="navlink" href="./calculator.html" title="Calculator"><i>🧮</i><span>Calculator</span></a>
         <a class="navlink" href="https://github.com/vaidiscouk/Anno1800Calculator/issues" target="_blank" rel="noopener" title="Feedback &amp; ideas"><i>💬</i><span>Feedback &amp; ideas</span></a>
@@ -222,6 +234,7 @@
 <script src="./logistics/shipchoice.js?v=b5"></script>
 <script src="./logistics/hub.js?v=b5"></script>
 <script src="./logistics/tobias.js?v=b5"></script>
+<script src="./logistics/compare.js?v=b6"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -261,7 +274,7 @@ function table(rows, firstHead, totals) {
 }
 
 const TITLES = { overview: "Empire overview", good: "By good", island: "By island", matrix: "Supply matrix", plan: "Load plan", prod: "Production",
-                 ships: "Ships", hubs: "Hubs", maps: "Maps", tobias: "Captain Tobias" };
+                 ships: "Ships", hubs: "Hubs", maps: "Maps", tobias: "Captain Tobias", compare: "Save comparison" };
 function render() {
     if (!model) return;
     closeDrawer();
@@ -285,6 +298,7 @@ function render() {
     if (tab === "matrix") return renderMatrix();
     if (tab === "hubs") return renderHubs();
     if (tab === "tobias") return renderTobias();
+    if (tab === "compare") return renderCompare();
     if (tab === "good") return renderGoods();
     if (false) {
         const g = +$("#good").value;
@@ -664,6 +678,7 @@ function useModel(m, name, time, why, t) {
         $("#t-time").textContent = new Date(time).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
         status(demo ? `<span id="demo-flag">▶ You are looking at a <b>demo save</b> (a real late-game empire, 5 regions). Choose your save folder or pick a save to see your own.</span>` : "");
         if (!demo) remember(m);
+        snapNow(m, name, time).catch(e => log("ERROR " + e.message));
         fillPickers(); fillFilters(); render();
         $("#welcome").style.display = "none";
         $("#view").style.display = "";
@@ -1146,6 +1161,167 @@ function mxPanel() {
     h += `<p style="margin-top:10px"><a href="#" onclick="showGood(${c.good});return false">Open ${esc(pname(c.good))} in By good →</a></p>`;
     return h;
 }
+// ---------------- save comparison: a summary of every autosave, kept in this browser ----------------
+const SNAPS = () => new Promise((res, rej) => {
+    const q = indexedDB.open("anno-snaps", 1);
+    q.onupgradeneeded = () => q.result.createObjectStore("s", { keyPath: "t" });
+    q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+});
+async function snapPut(sn) {
+    const db = await SNAPS();
+    await new Promise(r => { const tx = db.transaction("s", "readwrite"); tx.objectStore("s").put(sn); tx.oncomplete = r; tx.onerror = r; });
+    // keep the newest 200
+    const all = await snapAll();
+    if (all.length > 200) { const tx = db.transaction("s", "readwrite"); for (const x of all.slice(0, all.length - 200)) tx.objectStore("s").delete(x.t); }
+}
+async function snapAll() {
+    const db = await SNAPS();
+    return new Promise(res => { const r = db.transaction("s").objectStore("s").getAll(); r.onsuccess = () => res((r.result || []).sort((a, b) => a.t - b.t)); r.onerror = () => res([]); });
+}
+let snapCur = null, snapList = [], cmpWith = "last", cmpBusy = "";
+const snapCtx = (m, pr, sp) => ({ params, prod: pr, shipPlan: sp, ships: AnnoShips.SHIPS });
+async function snapNow(m, name, time) {
+    snapCur = AnnoCompare.snapshot(m, snapCtx(m, prod, shipPlan), { name, at: time, example: demo });
+    if (demo) { snapList = [demoEarlier(m, time), snapCur]; }
+    else {
+        try { await snapPut(snapCur); snapList = await snapAll(); } catch (e) { log("history: " + e.message); snapList = [snapCur]; }
+        snapList = snapList.filter(x => !x.example);
+    }
+    if (tab === "compare") render();
+}
+// the demo has one save only: an example earlier point made from it (4 mines fewer, fewer residents, one route not yet set up)
+function demoEarlier(m, time) {
+    const e = JSON.parse(JSON.stringify(m)); e.window.t1 -= 20 * 60000;
+    const mine = e.islands.flatMap(i => (i.buildings || []).map(x => ({ i, x }))).filter(o => o.x.guid === 1010305).sort((a, b) => b.x.n - a.x.n)[0];
+    if (mine && mine.x.n > 4) { const c = mine.i.goods.find(c => c.good === 1010227); if (c) c.produced *= (mine.x.n - 4) / mine.x.n; mine.x.n -= 4; }
+    for (const i of e.islands) { i.residents = Math.round(i.residents * 0.987); for (const c of i.goods) c.consumed *= 0.985; }
+    e.residents = Math.round(e.residents * 0.987);
+    const last = e.routes.filter(r => r.active).sort((a, b) => b.id - a.id)[0];
+    if (last) { e.routes = e.routes.filter(r => r.id !== last.id); e.ships = e.ships.filter(s => s.route !== last.id); e.flows = e.flows.filter(f => f.route !== last.id); }
+    const pl = AnnoPlanner.plan(e), pr = AnnoProduction.check(e, params), sp = AnnoShipChoice.choose(e, pl);
+    return AnnoCompare.snapshot(e, snapCtx(e, pr, sp), { name: "Example: 20 min earlier", at: time - 20 * 60000, example: true });
+}
+function snapLabel(x) {
+    const n = (x.name || "").replace(/\.a7s$/i, "");
+    return `${esc(n || "save")} · ${new Date(x.at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
+}
+function cmpPick() {
+    const older = snapList.filter(x => x.t < snapCur.t);
+    if (!older.length) return null;
+    if (cmpWith === "last") return older[older.length - 1];
+    if (/^\d+m$/.test(cmpWith)) {
+        const want = snapCur.t - parseInt(cmpWith) * 60000;
+        return older.reduce((b, x) => Math.abs(x.t - want) < Math.abs(b.t - want) ? x : b);
+    }
+    return older.find(x => String(x.t) === String(cmpWith)) || older[older.length - 1];
+}
+async function cmpAddSave() {
+    let file = null;
+    try {
+        if (window.showOpenFilePicker) {
+            const [h] = await window.showOpenFilePicker({ id: "anno-saves", startIn: folder || "documents", types: [{ description: "Anno 1800 save", accept: { "application/octet-stream": [".a7s"] } }] });
+            file = await h.getFile();
+        } else { $("#cmp-file").click(); return; }
+    } catch (e) { if (e.name !== "AbortError") log("ERROR " + e.message); return; }
+    await cmpReadSave(file);
+}
+async function cmpReadSave(file) {
+    cmpBusy = `Reading ${esc(file.name)}…`; render();
+    try {
+        const m = await AnnoModel.build(file, { factories: new Set(params.factories.map(f => f.guid)) });
+        for (const i of m.islands) for (const c of i.goods) c.unlogged = -c.gap;
+        const pl = AnnoPlanner.plan(m), pr = AnnoProduction.check(m, params), sp = AnnoShipChoice.choose(m, pl);
+        const sn = AnnoCompare.snapshot(m, snapCtx(m, pr, sp), { name: file.name, at: file.lastModified });
+        if (sn.t >= snapCur.t) { cmpBusy = ""; status(`${esc(file.name)} is not older than the save shown now. Pick an earlier one.`, "bad"); render(); return; }
+        if (!demo) { await snapPut(sn); snapList = (await snapAll()).filter(x => !x.example); } else snapList = [...snapList, sn].sort((a, b) => a.t - b.t);
+        cmpWith = String(sn.t);
+    } catch (e) { status("Could not read that save: " + esc(e.message), "bad"); }
+    cmpBusy = ""; render();
+}
+function cmpChart(cur, other) {
+    const pts = snapList.filter(x => x.t < cur.t).slice(-11).concat([cur]);
+    if (!pts.includes(other)) { pts.unshift(other); while (pts.length > 12) pts.splice(1, 1); }
+    if (pts.length < 2) return "";
+    const W = 640, H = 180, x0 = 40, x1 = 620;
+    const X = k => x0 + k / (pts.length - 1) * (x1 - x0);
+    const line = (key, col, dash) => {
+        const v = pts.map(p => p[key]), lo = Math.min(...v), hi = Math.max(...v), Y = x => 140 - (x - lo) / Math.max(1, hi - lo) * 120;
+        return `<polyline points="${pts.map((p, k) => X(k).toFixed(0) + "," + Y(p[key]).toFixed(0)).join(" ")}" fill="none" stroke="${col}" stroke-width="2.5" ${dash ? 'stroke-dasharray="5 4"' : ""}/>` +
+            pts.map((p, k) => p === cur || p === other ? `<circle cx="${X(k).toFixed(0)}" cy="${Y(p[key]).toFixed(0)}" r="4" fill="${col}"/>` : "").join("");
+    };
+    const ko = pts.indexOf(other), kc = pts.indexOf(cur), sw = Math.max(16, Math.min(50, (x1 - x0) / (pts.length - 1)));
+    const lab = p => { const m = /(\d+)\s*$/.exec((p.name || "").replace(/\.a7s$/i, "")); return m ? m[1] : new Date(p.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); };
+    const every = Math.ceil(pts.length / 6);
+    return `<div style="display:flex;flex-wrap:wrap;gap:16px;color:var(--dim);font-size:12px;margin-bottom:4px">
+        <span><span style="display:inline-block;width:18px;height:3px;background:var(--accent);vertical-align:middle"></span> Residents (${pts[0].residents.toLocaleString("en-GB")} → ${pts[pts.length - 1].residents.toLocaleString("en-GB")})</span>
+        <span><span style="display:inline-block;width:18px;border-top:3px dashed var(--amber);vertical-align:middle"></span> Goods short (${pts[0].short} → ${pts[pts.length - 1].short})</span>
+        <span>shaded: the two saves compared</span></div>
+        <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Residents and goods short over the last ${pts.length} saves">
+        <rect x="${(X(ko) - sw / 2).toFixed(0)}" y="10" width="${sw.toFixed(0)}" height="140" fill="var(--accent)" opacity=".10"/>
+        <rect x="${(X(kc) - sw / 2).toFixed(0)}" y="10" width="${sw.toFixed(0)}" height="140" fill="var(--accent)" opacity=".10"/>
+        <line x1="${x0}" x2="${x1}" y1="150" y2="150" stroke="var(--line)"/>
+        ${line("residents", "var(--accent)")}${line("short", "var(--amber)", true)}
+        ${pts.map((p, k) => (k % every === 0 && (pts.length - 1 - k >= every / 2 || k === pts.length - 1)) || k === pts.length - 1 ? `<text x="${X(k).toFixed(0)}" y="170" text-anchor="middle" font-size="10" fill="var(--dim)">${esc(lab(p))}</text>` : "").join("")}
+        </svg>`;
+}
+function renderCompare() {
+    $("#ships").innerHTML = "";
+    if (!snapCur) { $("#table").innerHTML = `<p class="dim">Reading…</p>`; return; }
+    const older = snapList.filter(x => x.t < snapCur.t), other = cmpPick();
+    const gap = older.length ? (snapCur.t - older[0].t) / 60000 : 0;
+    const chip = (v, txt, mins) => `<button class="chip ${cmpWith === v ? "on" : ""}" ${!older.length || (mins && gap < mins * 0.6) ? "disabled" : ""} onclick="cmpWith='${v}';render()">${txt}</button>`;
+    let h = `<p class="dim" style="margin:0 0 12px">Did your last changes help? The planner keeps a short summary of every autosave it reads in this browser, so you can compare any two.</p>
+        <div class="chips"><span class="dim">Compare with</span>${chip("last", "Last save")}${chip("20m", "20 min ago", 20)}${chip("60m", "1 h ago", 60)}${chip("120m", "2 h ago", 120)}
+        <label style="display:flex;gap:6px;align-items:center;margin-left:6px">or <select id="cmp-sel">${older.slice().reverse().map(x => `<option value="${x.t}" ${other === x ? "selected" : ""}>${snapLabel(x)}</option>`).join("") || "<option>no earlier save yet</option>"}</select></label>
+        <button onclick="cmpAddSave()" title="Read an older autosave from your save folder">📂 Read an older save…</button><input type="file" id="cmp-file" accept=".a7s" style="display:none">
+        <span style="margin-left:auto" class="dim">Now: <b style="color:var(--text)">${snapLabel(snapCur)}</b></span></div>`;
+    if (cmpBusy) h += `<p class="dim">${cmpBusy}</p>`;
+    if (demo) h += `<p id="demo-flag">▶ Demo: the demo has one save, so the earlier point here is an example made from it (4 Iron Mines fewer, 1.3 % fewer residents, the newest route not set up yet). With your own folder, every autosave is kept.</p>`;
+    if (!other) {
+        h += `<div class="panel"><h2>Nothing to compare with yet</h2><p>This is the first save the planner has read in this browser. Keep the folder open and the next autosave
+            (about 10 minutes) is compared with this one. To compare now, use <b>Read an older save…</b> and pick an earlier autosave from the same folder.</p></div>`;
+        $("#table").innerHTML = h; cmpWire(); return;
+    }
+    const d = AnnoCompare.diff(other, snapCur, params);
+    const when = d.mins < 90 ? `${Math.round(d.mins)} min` : `${(d.mins / 60).toFixed(1)} h`;
+    const kpi = (lbl, c, fmt, good, sub) => {
+        const dd = c.to - c.from, cls = dd === 0 ? "dim" : (dd > 0) === good ? "pos" : "neg";
+        return `<div class="kpi cmp-kpi" style="cursor:default"><div><div class="lbl">${lbl}</div><div><span class="from">${fmt(c.from)} →</span> <span class="val">${fmt(c.to)}</span></div>
+            <div class="d ${cls}">${sub}</div></div></div>`;
+    };
+    const n = x => x.toLocaleString("en-GB"), c = d.cards;
+    const rd = c.residents.to - c.residents.from;
+    h += `<div class="kpis">` +
+        kpi("Residents", c.residents, n, true, rd === 0 ? "no change" : `${rd > 0 ? "+" : "−"}${n(Math.abs(rd))} (${(rd / Math.max(1, c.residents.from) * 100).toFixed(1)} %) in ${when}`) +
+        kpi("Goods short", c.short, n, false, c.short.to === c.short.from ? "no change" : `${Math.abs(c.short.to - c.short.from)} ${c.short.to < c.short.from ? "fewer" : "more"}`) +
+        kpi("Routes that can't keep up", c.routes, n, false, [c.routes.added.length ? `new: ${esc(c.routes.added.join(", "))}` : "", c.routes.fixed.length ? `fixed: ${esc(c.routes.fixed.join(", "))}` : ""].filter(Boolean).join(" · ") || "no change") +
+        kpi("Ship upkeep", c.upkeep, n, false, c.upkeep.to === c.upkeep.from ? "no change" : `${c.upkeep.to > c.upkeep.from ? "+" : "−"}${n(Math.abs(c.upkeep.to - c.upkeep.from))}${c.upkeep.ships.length ? ": " + esc(c.upkeep.ships.join(", ")) : ""}`) + `</div>`;
+    const goodRow = (x, cls) => `<div class="cmp-row" onclick="showGood(${x.good})">${ICONS.get(x.good) ? `<img src="${ICONS.get(x.good)}" alt="">` : ""}<div class="w"><b>${esc(pname(x.good))}</b>${x.isShort !== x.wasShort ? ` <span class="tag ${x.isShort ? "stock" : "ship"}">${x.isShort ? "now short" : "no longer short"}</span>` : ""}<div>${esc(x.why)}</div></div>` +
+        `<span style="white-space:nowrap"><span class="dim">${sgnT(x.from)} →</span> <b class="${cls}">${sgnT(x.to)}</b></span></div>`;
+    const chIcon = ch => ch.icon && params.icons[ch.icon] ? `<img src="${params.icons[ch.icon]}" alt="">` : ch.good && ICONS.get(ch.good) ? `<img src="${ICONS.get(ch.good)}" alt="">` :
+        ch.ship ? shipImg(SHIP_BY_NAME()[ch.ship], 26) : `<span style="width:26px;text-align:center">${ch.kind === "route" || ch.kind === "ship" ? "🚢" : "•"}</span>`;
+    const chGo = ch => ch.kind === "build" ? "goTab('prod')" : ch.kind === "tobias" ? "goTab('tobias')" : "goTab('ships')";
+    h += `<div class="grid2"><div>
+        <div class="panel"><h2>Last ${Math.min(12, snapList.filter(x => x.t <= snapCur.t).length)} saves</h2>${cmpChart(snapCur, other)}</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px">
+        <div class="panel"><h2 style="color:var(--green)">Got better</h2>${d.better.map(x => goodRow(x, "pos")).join("") || '<p class="dim">Nothing changed by much.</p>'}</div>
+        <div class="panel"><h2 style="color:var(--red)">Got worse</h2>${d.worse.map(x => goodRow(x, "neg")).join("") || '<p class="dim">Nothing got worse by much.</p>'}</div></div>
+        <p class="note">Each good's balance is the Production tab's: made minus used 1 h ahead, Tobias included, in t/min. The reason is read from the two saves:
+        buildings added or removed, residents on the island using more, a factory slowing because an input is short, a route or Tobias contract started or ended.</p>
+        </div>
+        <div class="panel"><h2>What you changed</h2><p class="dim" style="margin-top:0;font-size:12px">Spotted by comparing buildings, routes, ships and contracts in the two saves.</p>
+        ${d.changes.slice(0, 14).map(ch => `<div class="cmp-row" onclick="${chGo(ch)}">${chIcon(ch)}<div class="w"><b>${esc(ch.title)}</b><div>${esc(ch.sub)}</div></div></div>`).join("") || '<p class="dim">No buildings, routes, ships or contracts changed.</p>'}
+        ${d.changes.length > 14 ? `<p class="dim">${d.changes.length - 14} more changes.</p>` : ""}
+        ${d.next ? `<h2 style="margin-top:16px">Worth doing next</h2><div class="cmp-next" onclick="${d.next.kind === "good" ? `showGood(${d.next.good})` : "goTab('ships')"}"><b>${esc(d.next.title)}</b><div>${esc(d.next.sub)}</div></div>` : ""}
+        </div></div>`;
+    $("#table").innerHTML = h; cmpWire();
+}
+const sgnT = x => `${x > 0.05 ? "+" : x < -0.05 ? "−" : ""}${Math.abs(x).toFixed(1)}`;
+function cmpWire() {
+    const s = $("#cmp-sel"); if (s) s.onchange = e => { cmpWith = e.target.value; render(); };
+    const f = $("#cmp-file"); if (f) f.onchange = e => { const x = e.target.files[0]; if (x) cmpReadSave(x); e.target.value = ""; };
+}
+
 // keep table headings below the sticky filter bar
 new ResizeObserver(() => document.documentElement.style.setProperty("--fh", ($("#filters").offsetHeight || 0) + "px")).observe($("#filters"));
 // collapsible menu, remembered
