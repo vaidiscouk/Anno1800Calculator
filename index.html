@@ -879,7 +879,7 @@ function goodPanel(g) {
             const x = 44 + k * step + step / 2;
             svg += `<rect x="${x - bw - 1}" y="${Y(c.produced)}" width="${bw}" height="${H - 40 - Y(c.produced)}" fill="#2f5d9a"><title>${esc(i.name)} made ${c.produced.toFixed(1)}</title></rect>` +
                    `<rect x="${x + 1}" y="${Y(c.consumed)}" width="${bw}" height="${H - 40 - Y(c.consumed)}" fill="#5aa55a"><title>${esc(i.name)} used ${c.consumed.toFixed(1)}</title></rect>` +
-                   `<text x="${x}" y="${H - 26}" text-anchor="middle" font-size="10">${esc(i.name.replace(/^\w\w /, "")).slice(0, 12)}</text>`;
+                   `<text x="${x}" y="${H - 26}" text-anchor="middle" font-size="10">${esc(i.name).slice(0, 14)}</text>`;
         });
         svg += `<rect x="${W - 130}" y="2" width="10" height="10" fill="#2f5d9a"/><text x="${W - 116}" y="11" font-size="11">Made</text>` +
                `<rect x="${W - 70}" y="2" width="10" height="10" fill="#5aa55a"/><text x="${W - 56}" y="11" font-size="11">Used</text></svg>`;
@@ -904,7 +904,7 @@ function goodPanel(g) {
     if (t && t.trade) h += `<div class="gp-card"><div style="font-size:30px">⚓</div><div><b>${t.suggest === "tobias" ? "Tobias, keep" : "Tobias bridge"}</b>
         <div class="sub">send ${Math.ceil(t.trade.perVisit)} t ${esc(pname(t.trade.send))} from ${esc(t.trade.from.name)} per visit</div></div>
         <div class="big">${Math.round(t.trade.getPerVisit)} t<div class="sub">per 20 min</div></div></div>`;
-    const rv = (AnnoTobias.compare(model, params, prod).review || []).find(v => v.good === g);
+    const rv = AnnoTobias.review(model, params, prod).find(v => v.good === g);
     if (rv && rv.verdict !== "keep") h += `<div class="gp-card"><div style="font-size:30px">📜</div><div><b>Tobias contract</b>
         <div class="sub">contract ${rv.perVisitNow} t per visit, delivered ~${rv.delivered} t</div></div><div class="big">${rv.verdict === "end" ? "end it" : rv.verdict === "underdelivers" ? `<span style="color:var(--amber)">short</span><div class="sub">check payment good</div>` : rv.verdict + " → " + rv.perVisitNeeded}</div></div>`;
     return h;
