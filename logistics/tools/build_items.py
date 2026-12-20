@@ -1,6 +1,6 @@
 """Build logistics/data/items.json (and item icons) from the community AssetViewer data.
 
-AssetViewer (github.com/anno-mods/AssetViewer, MIT) ships the game's item definitions already
+AssetViewer (github.com/anno-mods/AssetViewer; its code is GPL-3.0, the data and icons are the game's own) ships the game's item definitions already
 extracted from assets.xml: rarity, where the item goes, its effects and the buildings it affects.
 This keeps only what the planner can turn into goods, workers or ship capacity:
 
