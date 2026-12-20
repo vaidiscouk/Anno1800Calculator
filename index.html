@@ -143,14 +143,14 @@
 
 <script src="./logistics/vendor/fflate.min.js"></script>
 <script src="./js/params.js"></script>
-<script src="./logistics/annosave.js?v=f09"></script>
-<script src="./logistics/model.js?v=f09"></script>
-<script src="./logistics/planner.js?v=f09"></script>
-<script src="./logistics/production.js?v=f09"></script>
-<script src="./logistics/ships.js?v=f09"></script>
-<script src="./logistics/shipchoice.js?v=f09"></script>
-<script src="./logistics/hub.js?v=f09"></script>
-<script src="./logistics/tobias.js?v=f09"></script>
+<script src="./logistics/annosave.js?v=b1"></script>
+<script src="./logistics/model.js?v=b1"></script>
+<script src="./logistics/planner.js?v=b1"></script>
+<script src="./logistics/production.js?v=b1"></script>
+<script src="./logistics/ships.js?v=b1"></script>
+<script src="./logistics/shipchoice.js?v=b1"></script>
+<script src="./logistics/hub.js?v=b1"></script>
+<script src="./logistics/tobias.js?v=b1"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -834,17 +834,45 @@ function renderMaps() {
 }
 
 
+
+// ---- game order: each population tier's needs in the game's order, each need followed by the goods its chain uses ----
+let GAME_ORDER = null;
+function gameOrder() {
+    if (GAME_ORDER) return GAME_ORDER;
+    const order = new Map(), prodSet = new Set(params.products.map(p => p.guid));
+    // the plain building for each good: skip Hacienda/Advanced variants, prefer the tier's own region
+    const makers = new Map();
+    for (const f of params.factories) for (const o of f.outputs || []) { if (!makers.has(o.Product)) makers.set(o.Product, []); makers.get(o.Product).push(f); }
+    const pick = (g, region) => { const fs = makers.get(g) || []; const plain = fs.filter(f => !/Hacienda|Advanced|Oil Power|Gas Power/.test(f.name));
+        return (plain.find(f => f.region === region) || plain[0] || fs.find(f => f.region === region) || fs[0]); };
+    const TIERS = ["Farmers", "Workers", "Artisans", "Engineers", "Investors", "Scholars", "Jornaleros", "Obreros", "Artista", "Explorers", "Technicians", "Shepherds", "Elders", "Tourists"];
+    const levels = params.populationLevels.slice().sort((a, b) => (TIERS.indexOf(a.name) + 99) % 113 - (TIERS.indexOf(b.name) + 99) % 113);
+    const add = (g, tier, depth, region) => {
+        if (order.has(g) || !prodSet.has(g) || depth > 8) return;
+        order.set(g, { i: order.size, tier, sub: depth > 0 });
+        const f = pick(g, region);
+        if (f) for (const inp of f.inputs || []) add(inp.Product, tier, depth + 1, region);
+    };
+    for (const l of levels) for (const n of l.needs || []) add(n.guid, (l.locaText && l.locaText.english) || l.name, 0, l.region);
+    for (const c of params.productFilter || []) for (const g of c.products) add(g, (c.locaText && c.locaText.english) || c.name, 0, 5000000);
+    return GAME_ORDER = order;
+}
 // ---- By good: list on the left, the selected good on the right ----
 const FICON = g => { const f = params.factories.find(x => x.guid === g); return f && params.icons[f.iconPath]; };
 function showGood(g) { $("#good").value = g; goTab("good"); }
 function renderGoods() {
-    if (!$("#good").value) { const r0 = goodsRows()[0]; if (r0) $("#good").value = r0.good; }
+    if (!$("#good").value) { const go = gameOrder(); const r0 = goodsRows().sort((a, b) => (go.get(a.good)?.i ?? 1e6) - (go.get(b.good)?.i ?? 1e6))[0]; if (r0) $("#good").value = r0.good; }
     const sel = +$("#good").value;
     const hide = $("#hide-small").checked;
+    const go = gameOrder(), oi = g => go.has(g) ? go.get(g).i : 1e6;
     const rows = goodsRows().filter(e => !hide || e.made + e.used + Math.abs(e.change) >= 0.1)
-        .sort((a, b) => ($("#f-search").value ? 0 : 0) || pname(a.good).localeCompare(pname(b.good)));
+        .sort((a, b) => oi(a.good) - oi(b.good) || pname(a.good).localeCompare(pname(b.good)));
+    let lastTier = null;
+    const tierRow = g => { const t = go.has(g) ? go.get(g).tier : "Other"; if (t === lastTier) return ""; lastTier = t;
+        return `<tr><td colspan="7" style="padding-top:12px;color:var(--head);font:600 14px Georgia,serif;border-bottom:1px solid var(--line)">${esc(t)}</td></tr>`; };
+    const sub = g => go.has(g) && go.get(g).sub ? ' style="padding-left:22px;opacity:.85"' : "";
     let h = `<div class="grid2"><div class="panel"><table style="width:100%"><tr><th>Good</th><th>Made</th><th>Used</th><th>Routes</th><th>Tobias</th><th>Change</th><th>Not in logs</th></tr>` +
-        rows.map(e => `<tr class="click ${e.good === sel ? "sel" : ""}" onclick="$('#good').value=${e.good};render()"><td>${gicon(e.good)}${esc(pname(e.good))}</td>` +
+        rows.map(e => tierRow(e.good) + `<tr class="click ${e.good === sel ? "sel" : ""}" onclick="$('#good').value=${e.good};render()"><td${sub(e.good)}>${gicon(e.good)}${esc(pname(e.good))}</td>` +
             `<td>${fmt1(e.made)}</td><td>${fmt1(e.used)}</td><td>${sgn1(e.routes)}</td><td>${sgn1(e.tobias)}</td><td>${sgn1(e.change)}</td><td>${sgn1(e.unlogged)}</td></tr>`).join("") +
         `</table></div><div class="panel" style="position:sticky;top:10px">${goodPanel(sel)}</div></div>`;
     // the per-island detail and shipments for the selected good stay below
