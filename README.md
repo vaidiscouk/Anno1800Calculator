@@ -1,3 +1,26 @@
+# Anno 1800 Empire Planner
+
+**Open it here: https://vaidiscouk.github.io/Anno1800Calculator/** · no install, no account · [Feedback & ideas](https://github.com/vaidiscouk/Anno1800Calculator/issues)
+
+The planner reads your Anno 1800 autosaves in the browser and turns them into a plan for the whole empire:
+
+* **Goods balance**: for every good and island, what is made, used, shipped by your trade routes and traded with Tobias, and how long the stock lasts
+* **Production advice**: how many buildings to add and on which island (free slots, fertility, mines), keeping each production in one place
+* **Load plan**: how much each trade route should load and unload per slot, so warehouses are neither emptied nor overfilled, plus minimum stock to protect raw goods
+* **Ships**: which ship or airship fits each route by speed, slots and upkeep, with fewer ships in port
+* **Hubs**: whether gathering goods in one hub island per region beats direct routes
+* **Tobias (Docklands)**: exact exchange rates, when trading beats building a chain, and which of your contracts to end, reduce or raise
+* **Maps** of each region with your route flows
+
+Choose your save folder once (Chrome or Edge) and the page updates by itself every time the game autosaves. Your save is read inside your browser; nothing is uploaded. Firefox and Safari can load one save at a time. No save to hand? Press **Try the demo save**.
+
+![Empire overview](demo/planner-overview.jpg?raw=true "Empire overview")
+![By good](demo/planner-by-good.jpg?raw=true "By good")
+
+Built on NiHoel's calculator below (MIT licence) and uses its game data and icons. Fan-made, not affiliated with Ubisoft. The original calculator is still included: [calculator.html](https://vaidiscouk.github.io/Anno1800Calculator/calculator.html).
+
+---
+
 # Anno 1800 Calculator
 
 [![Tutorial](CalculatorScreenshot.png?raw=true "Calculator Screenshot")](https://youtu.be/4ZJYZ5GBc60)
