@@ -69,6 +69,17 @@
     ul.ship { margin:6px 0; padding-left:20px; }
     svg text { fill: var(--text); }
     #status p { margin:4px 0; }
+    #welcome { max-width: 1100px; }
+    .wl-hero { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 22px 26px; margin: 6px 0 14px; }
+    .wl-hero h2 { margin: 0 0 8px; font: 600 24px/1.25 Georgia, serif; color: var(--head); }
+    .wl-hero p { max-width: 820px; line-height: 1.5; }
+    .wl-btns { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+    .wl-btns button, .wl-btns .btn { font-size: 15px; padding: 9px 16px; }
+    .wl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .wl-grid h3 { margin-top: 0; } .wl-grid p { line-height: 1.45; }
+    .wl-grid code { display: block; background: var(--panel2); padding: 6px 8px; border-radius: 4px; font-size: 12px; word-break: break-all; }
+    .wl-foot { margin-top: 14px; } .wl-foot a, .navlink { color: var(--accent); }
+    #demo-flag { background: rgba(230,170,60,.15); border: 1px solid rgba(230,170,60,.5); border-radius: 6px; padding: 6px 10px; margin: 6px 0; }
     .gp-head { display:flex; align-items:center; gap:12px; background:var(--panel2); border-radius:6px; padding:10px 12px; font:600 24px/1.2 Georgia, serif; color:var(--head); }
     .gp-head img { width:44px; height:44px; }
     .gp-row { display:flex; justify-content:space-between; padding:7px 12px; border-bottom:1px solid var(--line); font-size:16px; }
@@ -96,6 +107,8 @@
         <button class="tab" data-tab="tobias">⚓ Tobias</button>
         <hr>
         <a class="navlink" href="./calculator.html">🧮 Calculator</a>
+        <a class="navlink" href="https://github.com/vaidiscouk/Anno1800Calculator/issues" target="_blank" rel="noopener">💬 Feedback &amp; ideas</a>
+        <a class="navlink" href="#" onclick="showWelcome();return false">❔ Help</a>
         <hr>
         <div style="padding:4px 18px;display:grid;gap:8px">
             <label><input type="checkbox" id="explain"> Show explanations</label>
@@ -104,7 +117,7 @@
     </nav>
 </div>
 <div id="main">
-    <h1 id="title">Empire overview</h1>
+    <h1 id="title">Welcome</h1>
     <div id="topbar">
         <span>💾 Save: <b id="t-save">–</b></span>
         <span>🗺 Regions: <b id="t-regions">–</b></span>
@@ -115,9 +128,39 @@
             <button id="pick-folder" class="primary">📁 Choose save folder</button>
             <button id="reconnect" style="display:none" class="primary">Reconnect to folder</button>
             <label class="btn" for="pick-file">Pick one save</label><input type="file" id="pick-file" accept=".a7s">
+            <button class="demo-btn">Demo save</button>
         </span>
     </div>
     <div id="status"></div>
+    <div id="welcome">
+        <div class="wl-hero">
+            <h2>Plan your Anno 1800 empire from your own save</h2>
+            <p>The planner reads your autosaves and shows, for every good and island, what is made, used and shipped.
+            It suggests how many buildings to add and where, how much each trade route should load, which ships to use, where hubs pay off
+            and when Tobias (Docklands) is the better deal. Choose the save folder once and it updates by itself whenever the game autosaves.</p>
+            <div class="wl-btns">
+                <button class="primary" onclick="$('#pick-folder').click()">📁 Choose save folder</button>
+                <label class="btn" for="pick-file">📄 Pick one save</label>
+                <button class="demo-btn">▶ Try the demo save</button>
+            </div>
+        </div>
+        <div class="wl-grid">
+            <div class="panel"><h3>1 · Where your saves are</h3>
+                <p>Choose this folder (or any folder above it; the planner finds the newest save inside):</p>
+                <code>Documents\Anno 1800\accounts\&lt;your account id&gt;</code>
+                <p class="dim">Ubisoft Connect and Steam both use this folder. Autosaves are named <i>Autosave NNNN.a7s</i>.</p></div>
+            <div class="panel"><h3>2 · Keep the game saving</h3>
+                <p>Set the game's autosave interval to 10 minutes. Each new autosave is read within a minute; the header shows when the last one came in.</p>
+                <p class="dim">The game's statistics cover about the last 2 hours, so figures settle after a couple of autosaves following big changes.</p></div>
+            <div class="panel"><h3>3 · Browser</h3>
+                <p><b>Chrome or Edge</b> for the live folder (it is remembered between visits).
+                Firefox and Safari can't watch a folder: use <i>Pick one save</i> instead.</p></div>
+            <div class="panel"><h3>Your save stays on your computer</h3>
+                <p>The save is read inside your browser. Nothing is uploaded, and there is no account or server.</p></div>
+        </div>
+        <p class="dim wl-foot">Built on <a href="https://github.com/NiHoel/Anno1800Calculator" target="_blank" rel="noopener">NiHoel's Anno 1800 Calculator</a> (MIT licence), whose game data and icons it uses.
+        Fan-made and not affiliated with Ubisoft. Ideas, bugs or questions: <a href="https://github.com/vaidiscouk/Anno1800Calculator/issues" target="_blank" rel="noopener">leave feedback</a>.</p>
+    </div>
     <div id="view" style="display:none">
         <div id="filters">
             <select id="f-region"><option value="">All regions</option></select>
@@ -143,14 +186,14 @@
 
 <script src="./logistics/vendor/fflate.min.js"></script>
 <script src="./js/params.js"></script>
-<script src="./logistics/annosave.js?v=b2"></script>
-<script src="./logistics/model.js?v=b2"></script>
-<script src="./logistics/planner.js?v=b2"></script>
-<script src="./logistics/production.js?v=b2"></script>
-<script src="./logistics/ships.js?v=b2"></script>
-<script src="./logistics/shipchoice.js?v=b2"></script>
-<script src="./logistics/hub.js?v=b2"></script>
-<script src="./logistics/tobias.js?v=b2"></script>
+<script src="./logistics/annosave.js?v=b3"></script>
+<script src="./logistics/model.js?v=b3"></script>
+<script src="./logistics/planner.js?v=b3"></script>
+<script src="./logistics/production.js?v=b3"></script>
+<script src="./logistics/ships.js?v=b3"></script>
+<script src="./logistics/shipchoice.js?v=b3"></script>
+<script src="./logistics/hub.js?v=b3"></script>
+<script src="./logistics/tobias.js?v=b3"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -551,28 +594,47 @@ async function load(file, why) {
     try {
         const t = performance.now();
         const m = await AnnoModel.build(file, { factories: new Set((window.params ? params.factories : []).map(f => f.guid)) });
+        useModel(m, file.name, file.lastModified, why, t);
+    } catch (e) {
+        status("Could not read the save: " + esc(e.message), "bad");
+        log("ERROR " + e.message + (e.stack ? "\n" + e.stack.split("\n").slice(0, 4).join("\n") : ""));
+    }
+}
+let demo = false;
+function useModel(m, name, time, why, t) {
+        demo = why === "demo";
         for (const i of m.islands) for (const c of i.goods) c.unlogged = -c.gap;
         model = m;
         plan = AnnoPlanner.plan(m);
         prod = window.params ? AnnoProduction.check(m, params) : [];
         shipPlan = AnnoShipChoice.choose(m, plan);
         hubNet = AnnoHub.network(m, { hubs: hubChoice, skip: (window.params ? params.products : []).filter(p => /mail/i.test(p.name || "")).map(p => p.guid) });
-        savedAt = file.lastModified;
-        $("#t-save").textContent = file.name;
+        savedAt = demo ? 0 : time;
+        $("#t-save").textContent = name;
         $("#t-regions").textContent = new Set(m.islands.filter(i => i.owned).map(i => i.region)).size;
         $("#t-islands").textContent = m.islands.filter(i => i.owned && (i.residents > 0 || i.goods.length)).length;
         $("#t-window").textContent = `🕑 Statistics window: ${Math.round(m.window.mins)} min · plans sized 1 h ahead`;
-        $("#t-time").textContent = new Date(file.lastModified).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
-        status("");
-        remember(m);
+        $("#t-time").textContent = new Date(time).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+        status(demo ? `<span id="demo-flag">▶ You are looking at a <b>demo save</b> (a real late-game empire, 5 regions). Choose your save folder or pick a save to see your own.</span>` : "");
+        if (!demo) remember(m);
         fillPickers(); fillFilters(); render();
+        $("#welcome").style.display = "none";
         $("#view").style.display = "";
-        log(`${why}: ${file.name}, model built in ${((performance.now() - t) / 1000).toFixed(1)} s`);
-    } catch (e) {
-        status("Could not read the save: " + esc(e.message), "bad");
-        log("ERROR " + e.message + (e.stack ? "\n" + e.stack.split("\n").slice(0, 4).join("\n") : ""));
-    }
+        log(`${why}: ${name}, model built in ${((performance.now() - t) / 1000).toFixed(1)} s`);
 }
+async function loadDemo() {
+    status("Loading the demo save…", "dim");
+    try {
+        const t = performance.now();
+        const m = await (await fetch("./demo/demo-model.json?v=1")).json();
+        useModel(m, "Demo save", Date.parse("2026-12-19T20:40:00Z"), "demo", t);
+    } catch (e) { status("Could not load the demo: " + esc(e.message), "bad"); }
+}
+function showWelcome() {
+    $("#welcome").style.display = ""; $("#view").style.display = "none"; status("");
+    $("#title").textContent = "Welcome";
+}
+document.querySelectorAll(".demo-btn").forEach(b => b.onclick = loadDemo);
 
 document.querySelectorAll("button.tab").forEach(b => b.onclick = () => goTab(b.dataset.tab));
 $("#good").onchange = $("#island").onchange = $("#route").onchange = $("#hide-small").onchange = render;
@@ -643,7 +705,13 @@ $("#pick-file").onchange = e => { const f = e.target.files[0]; if (f) load(f, "p
 })();
 
 // ================= new layout: overview, filters, to do, history, maps, drawer =================
-function goTab(t) { tab = t; document.querySelectorAll("button.tab").forEach(x => x.classList.toggle("on", x.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+function goTab(t) {
+    tab = t; document.querySelectorAll("button.tab").forEach(x => x.classList.toggle("on", x.dataset.tab === t));
+    $("#title").textContent = TITLES[t] || "";
+    if (model) { $("#welcome").style.display = "none"; $("#view").style.display = ""; }
+    else status(`<b>${esc(TITLES[t] || t)}</b> needs a save: choose your save folder, pick a save, or try the demo save below.`, "dim");
+    render(); window.scrollTo(0, 0);
+}
 const ICONS = new Map((window.params ? params.products : []).map(p => [p.guid, params.icons && params.icons[p.iconPath]]));
 const gicon = g => ICONS.get(g) ? `<img class="gi" src="${ICONS.get(g)}" alt="">` : `<span class="gi" style="display:inline-block"></span>`;
 const fmt1 = x => Math.abs(x) < 0.05 ? '<span class="dim">–</span>' : x.toFixed(1);
