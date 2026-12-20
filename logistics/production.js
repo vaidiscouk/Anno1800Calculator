@@ -101,7 +101,8 @@
                     where.push({ aid: i.aid, island: i.name, factory: f, n: b.n, productivity: b.productivity, perBuilding: f.tpmin * amount * prod });
                 }
             }
-            where.sort((a, b) => b.perBuilding - a.perBuilding);
+            // the main site (most buildings of it) comes first, so production gathers in one place
+            where.sort((a, b) => b.n - a.n || b.perBuilding - a.perBuilding);
             r.where = where;
             const tol = Math.max(0.3, 0.05 * Math.max(t.used + t.tobiasOut, t.made + t.tobiasIn));
             if (balance < -tol) {
@@ -129,6 +130,63 @@
         return out;
     }
 
-    const api = { check, placeFor, FERTILITY, SLOT_FOR };
+    // One location per good (Vaidis's goal, 20/12/2026): for each good made on more than one island,
+    // the main site is the island with the most of its buildings (then the best productivity). The rest
+    // can move there unless they need something the main site lacks: a free mine slot of that deposit,
+    // or the fertility. Raw goods tied to slots or fertility may have to stay spread; their next
+    // processing step should then sit at one place.
+    function sites(model, params) {
+        const F = new Map(params.factories.map(f => [f.guid, f]));
+        const byGood = new Map();
+        for (const i of model.islands) {
+            if (!i.owned) continue;
+            for (const b of i.buildings || []) {
+                const f = F.get(b.guid);
+                if (!f || !b.n) continue;
+                for (const o of f.outputs || []) {
+                    const e = byGood.get(o.Product) || byGood.set(o.Product, []).get(o.Product);
+                    e.push({ island: i, factory: f, n: b.n, productivity: b.productivity || 0 });
+                }
+            }
+        }
+        const out = [];
+        // Old World and Cape Trelawney share building types; New World, Enbesa and Arctic each have their
+        // own, so a good gets one main site per region type
+        const groups = [];
+        for (const [g, list] of byGood) {
+            const byType = new Map();
+            for (const x of list) { const t = REGION_OF[x.island.sguid] || 0; (byType.get(t) || byType.set(t, []).get(t)).push(x); }
+            for (const l of byType.values()) groups.push([g, l]);
+        }
+        for (const [g, list] of groups) {
+            const islands = new Set(list.map(x => x.island.aid));
+            if (islands.size < 2) continue;
+            const per = new Map();
+            for (const x of list) { const e = per.get(x.island.aid) || { island: x.island, n: 0, items: [] }; e.n += x.n; e.items.push(x); per.set(x.island.aid, e); }
+            const ranked = [...per.values()].sort((a, b) => b.n - a.n || (b.items[0].productivity - a.items[0].productivity));
+            const main = ranked[0];
+            const moves = [];
+            const freeSlots = {};                      // free deposit slots at the main site, used up as mines move
+            for (const o of ranked.slice(1)) for (const x of o.items) {
+                const fert = FERTILITY[x.factory.guid], slot = NEEDS_SLOT[x.factory.guid];
+                let ok = true, why = "", n = x.n, movable = x.n;
+                if (slot) {
+                    if (freeSlots[slot] == null) {
+                        const total = (main.island.slots && main.island.slots[slot]) || 0;
+                        const used = (main.island.buildings || []).filter(b => (SLOT_FOR[slot] || []).includes(b.guid)).reduce((t, b) => t + b.n, 0);
+                        freeSlots[slot] = Math.max(0, total - used);
+                    }
+                    movable = Math.min(n, freeSlots[slot]); freeSlots[slot] -= movable;
+                    if (movable < n) { ok = movable > 0 ? "part" : false; why = `${main.island.name} has no more free slots for it`; }
+                } else if (fert && !(main.island.fertility || []).includes(fert)) { ok = false; movable = 0; why = `${main.island.name} lacks the fertility`; }
+                moves.push({ from: o.island, factory: x.factory, n, movable, ok, why });
+            }
+            out.push({ good: g, main: main.island, mainN: main.n, places: ranked.length, moves });
+        }
+        out.sort((a, b) => b.places - a.places);
+        return out;
+    }
+
+    const api = { check, placeFor, sites, FERTILITY, SLOT_FOR };
     if (typeof module === "object" && module.exports) module.exports = api; else root.AnnoProduction = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -249,7 +249,26 @@ function renderProd() {
              `<td>${Math.abs(r.tobiasIn - r.tobiasOut) < 0.05 ? fmt(0) : sgn(r.tobiasIn - r.tobiasOut)}</td><td><b>${sgn(r.balance)}</b></td><td>${sgn(r.change)}</td>` +
              `<td style="text-align:left;white-space:normal;max-width:460px">${adv}</td><td style="text-align:left;white-space:normal;max-width:300px">${where}</td></tr>`;
     }
-    $("#table").innerHTML = h + "</table>"; $("#ships").innerHTML = "";
+    h += "</table>";
+    // one location per good
+    const st = AnnoProduction.sites(model, params);
+    if (st.length) {
+        h += `<h3>One location per good</h3><p class="note">Goods made on more than one island. The main site is the island with the
+            most of its buildings; the others can move there unless they need a mine slot or fertility the main site doesn't have
+            (raw goods tied to deposits may have to stay spread, then their next processing step should sit in one place).
+            New buildings above already go to the main site.</p>
+            <table><tr><th>Good</th><th>Main site</th><th>Also made on</th><th>Move to the main site</th></tr>`;
+        for (const x of st) {
+            const can = x.moves.filter(m => m.movable > 0), cant = x.moves.filter(m => m.movable < m.n);
+            h += `<tr><td>${esc(pname(x.good))}</td><td>${esc(x.main.name)} (${x.mainN})</td>` +
+                 `<td style="text-align:left">${x.moves.map(m => `${esc(m.from.name)}: ${m.n} ${esc(m.factory.name)}`).join("<br>")}</td>` +
+                 `<td style="text-align:left;white-space:normal;max-width:420px">` +
+                 (can.length ? `<b>move</b> ${can.map(m => `${m.movable} from ${esc(m.from.name)}`).join(", ")}` : "") +
+                 (cant.length ? `${can.length ? "<br>" : ""}<span class="dim">stay: ${cant.map(m => `${m.n - m.movable} on ${esc(m.from.name)} (${esc(m.why)})`).join(", ")}</span>` : "") + `</td></tr>`;
+        }
+        h += "</table>";
+    }
+    $("#table").innerHTML = h; $("#ships").innerHTML = "";
 }
 
 // ---------------- ship choice ----------------
