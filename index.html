@@ -1101,7 +1101,7 @@ function renderMatrix() {
         <span class="dim" style="margin-left:auto">${mxMode === "runs" ? "redder = sooner" : "red = needs bringing in · green = to send · t/min"}</span></div>
         <p class="note">Made − used is the island's own production minus its own use. After routes and Tobias is the stock change once ships and Tobias are counted:
         red there means the island is still running down. Stock runs out in uses that change and the stock in the warehouse.</p>`;
-    h += `<div class="grid2" style="grid-template-columns:minmax(0,3fr) minmax(280px,1fr)"><div class="panel" style="overflow-x:auto"><table class="mx"><tr><th>Good</th>` +
+    h += `<div class="grid2" style="grid-template-columns:minmax(0,3fr) minmax(280px,1fr)"><div class="panel" id="mx-box"><table class="mx"><tr><th>Good</th>` +
         keep.map(i => `<th class="isl">${esc(i.name).replace(" ", "<br>")}</th>`).join("") + `<th>Empire</th></tr>`;
     let lastTier = null;
     for (const r of rows) {
@@ -1114,6 +1114,8 @@ function renderMatrix() {
     }
     h += `</table>${rows.length ? "" : '<p class="dim">Nothing to show with these filters.</p>'}</div><div class="panel" style="position:sticky;top:calc(var(--fh,0px) + 10px)">${mxPanel()}</div></div>`;
     $("#table").innerHTML = h; $("#ships").innerHTML = "";
+    // headings stay in view while scrolling the page; only a matrix wider than the screen scrolls sideways in its box
+    const box = $("#mx-box"); if (box.scrollWidth > box.clientWidth + 2) box.style.overflowX = "auto";
     $("#mx-mode").value = mxMode;
     $("#mx-mode").onchange = e => { mxMode = e.target.value; render(); };
     $("#mx-move").onchange = e => { mxMove = e.target.checked; render(); };
