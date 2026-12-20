@@ -23,6 +23,23 @@
     nav hr { border:0; border-top:1px solid var(--line); margin:8px 18px; }
     nav a.navlink { display:block; padding:9px 18px; color:var(--text); text-decoration:none; font-size:15px; }
     #main { margin-left:210px; padding:16px 22px 40px; }
+    nav .grp { padding:12px 18px 3px; font-size:11px; letter-spacing:1px; text-transform:uppercase; color:var(--dim); }
+    nav .tab i, nav a.navlink i { font-style:normal; width:22px; display:inline-block; text-align:center; }
+    nav a.navlink { display:flex; gap:10px; align-items:center; }
+    #brand { position:relative; } #collapse { position:absolute; right:10px; top:0; padding:2px 8px; border-color:var(--line); color:var(--dim); }
+    body.collapsed #side { width:58px; } body.collapsed #main { margin-left:58px; }
+    body.collapsed nav span, body.collapsed nav .grp, body.collapsed #brand b, body.collapsed #brand > span, body.collapsed nav label { display:none; }
+    body.collapsed nav .tab, body.collapsed nav a.navlink { padding:9px 0; justify-content:center; }
+    body.collapsed #collapse { position:static; margin:0 auto; display:block; }
+    body.collapsed #brand { padding:0 0 10px; }
+    #filters { position:sticky; top:0; z-index:4; background:var(--bg); }
+    th { top:var(--fh, 0px); z-index:2; }
+    .panel { overflow:clip; }
+    .mx td.c { text-align:center; border-radius:4px; border:0; padding:5px 4px; min-width:54px; cursor:pointer; }
+    .mx { border-collapse:separate; border-spacing:3px; font-size:12px; }
+    .mx th.isl { white-space:normal; text-align:center; font-size:11px; line-height:1.2; }
+    .mx td.c.sel { outline:2px solid var(--head); outline-offset:-2px; }
+    .mx tr.tier td { text-align:left; font:600 13px Georgia,serif; color:var(--head); padding-top:10px; border:0; }
     h1 { font:600 30px/1.2 Georgia, serif; margin:0 0 6px; color:var(--head); }
     h3 { color:var(--head); margin:18px 0 6px; }
     #topbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 18px; color:var(--dim); margin-bottom:10px; }
@@ -99,21 +116,26 @@
 </head>
 <body>
 <div id="side">
-    <div id="brand"><b>EMPIRE<br>PLANNER</b><span>Anno 1800</span></div>
+    <div id="brand"><button id="collapse" title="Collapse or expand the menu" aria-label="Collapse or expand the menu">«</button><b>EMPIRE<br>PLANNER</b><span>Anno 1800</span></div>
     <nav>
-        <button class="tab on" data-tab="overview">📊 Overview</button>
-        <button class="tab" data-tab="good">📦 By good</button>
-        <button class="tab" data-tab="island">🏝 By island</button>
-        <button class="tab" data-tab="plan">📋 Load plan</button>
-        <button class="tab" data-tab="prod">🏭 Production</button>
-        <button class="tab" data-tab="ships">🚢 Ships</button>
-        <button class="tab" data-tab="hubs">🔀 Hubs</button>
-        <button class="tab" data-tab="maps">🗺 Maps</button>
-        <button class="tab" data-tab="tobias">⚓ Tobias</button>
+        <div class="grp">Dashboard</div>
+        <button class="tab on" data-tab="overview" title="Overview"><i>📊</i><span>Overview</span></button>
+        <div class="grp">Economy</div>
+        <button class="tab" data-tab="good" title="By good"><i>📦</i><span>By good</span></button>
+        <button class="tab" data-tab="island" title="By island"><i>🏝</i><span>By island</span></button>
+        <button class="tab" data-tab="matrix" title="Supply matrix"><i>▦</i><span>Supply matrix</span></button>
+        <button class="tab" data-tab="prod" title="Production"><i>🏭</i><span>Production</span></button>
+        <div class="grp">Logistics</div>
+        <button class="tab" data-tab="plan" title="Load plan"><i>📋</i><span>Load plan</span></button>
+        <button class="tab" data-tab="ships" title="Ships"><i>🚢</i><span>Ships</span></button>
+        <button class="tab" data-tab="hubs" title="Hubs"><i>🔀</i><span>Hubs</span></button>
+        <button class="tab" data-tab="tobias" title="Tobias"><i>⚓</i><span>Tobias</span></button>
+        <div class="grp">World</div>
+        <button class="tab" data-tab="maps" title="Maps"><i>🗺</i><span>Maps</span></button>
         <hr>
-        <a class="navlink" href="./calculator.html">🧮 Calculator</a>
-        <a class="navlink" href="https://github.com/vaidiscouk/Anno1800Calculator/issues" target="_blank" rel="noopener">💬 Feedback &amp; ideas</a>
-        <a class="navlink" href="#" onclick="showWelcome();return false">❔ Help</a>
+        <a class="navlink" href="./calculator.html" title="Calculator"><i>🧮</i><span>Calculator</span></a>
+        <a class="navlink" href="https://github.com/vaidiscouk/Anno1800Calculator/issues" target="_blank" rel="noopener" title="Feedback &amp; ideas"><i>💬</i><span>Feedback &amp; ideas</span></a>
+        <a class="navlink" href="#" onclick="showWelcome();return false" title="Help"><i>❔</i><span>Help</span></a>
         <hr>
         <div style="padding:4px 18px;display:grid;gap:8px">
             <label><input type="checkbox" id="explain"> Show explanations</label>
@@ -191,14 +213,14 @@
 
 <script src="./logistics/vendor/fflate.min.js"></script>
 <script src="./js/params.js"></script>
-<script src="./logistics/annosave.js?v=b4"></script>
-<script src="./logistics/model.js?v=b4"></script>
-<script src="./logistics/planner.js?v=b4"></script>
-<script src="./logistics/production.js?v=b4"></script>
-<script src="./logistics/ships.js?v=b4"></script>
-<script src="./logistics/shipchoice.js?v=b4"></script>
-<script src="./logistics/hub.js?v=b4"></script>
-<script src="./logistics/tobias.js?v=b4"></script>
+<script src="./logistics/annosave.js?v=b5"></script>
+<script src="./logistics/model.js?v=b5"></script>
+<script src="./logistics/planner.js?v=b5"></script>
+<script src="./logistics/production.js?v=b5"></script>
+<script src="./logistics/ships.js?v=b5"></script>
+<script src="./logistics/shipchoice.js?v=b5"></script>
+<script src="./logistics/hub.js?v=b5"></script>
+<script src="./logistics/tobias.js?v=b5"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -237,7 +259,7 @@ function table(rows, firstHead, totals) {
     return h + "</table>";
 }
 
-const TITLES = { overview: "Empire overview", good: "By good", island: "By island", plan: "Load plan", prod: "Production",
+const TITLES = { overview: "Empire overview", good: "By good", island: "By island", matrix: "Supply matrix", plan: "Load plan", prod: "Production",
                  ships: "Ships", hubs: "Hubs", maps: "Maps", tobias: "Captain Tobias" };
 function render() {
     if (!model) return;
@@ -247,8 +269,8 @@ function render() {
     const show = (sel, on) => $(sel).style.display = on ? "" : "none";
     show("#good", tab === "good" || tab === "hubs"); show("#island", tab === "island"); show("#route", tab === "plan");
     show("#hide-small", false); $("#hide-small").parentElement.style.display = tab === "good" || tab === "island" ? "" : "none";
-    for (const f of ["#f-region", "#f-island", "#f-good", "#f-cat", "#f-search"]) show(f, tab === "overview" || tab === "maps" || tab === "good");
-    show("#f-island", tab === "overview" || tab === "good"); show("#f-good", tab === "overview"); show("#f-cat", tab === "overview" || tab === "good");
+    for (const f of ["#f-region", "#f-island", "#f-good", "#f-cat", "#f-search"]) show(f, tab === "overview" || tab === "maps" || tab === "good" || tab === "matrix");
+    show("#f-island", tab === "overview" || tab === "good"); show("#f-good", tab === "overview"); show("#f-cat", tab === "overview" || tab === "good" || tab === "matrix");
     show("#good", tab === "hubs");
     const isl = new Map(model.islands.map(i => [i.aid, i]));
     $("#good-note").style.display = "";
@@ -259,6 +281,7 @@ function render() {
     if (tab === "plan") return renderPlan(isl);
     if (tab === "prod") return renderProd();
     if (tab === "ships") return renderShips();
+    if (tab === "matrix") return renderMatrix();
     if (tab === "hubs") return renderHubs();
     if (tab === "tobias") return renderTobias();
     if (tab === "good") return renderGoods();
@@ -1033,6 +1056,98 @@ function goodPanel(g) {
         <div class="sub">contract ${rv.perVisitNow} t per visit, delivered ~${rv.delivered} t</div></div><div class="big">${rv.verdict === "end" ? "end it" : rv.verdict === "underdelivers" ? `<span style="color:var(--amber)">short</span><div class="sub">check payment good</div>` : rv.verdict + " → " + rv.perVisitNeeded}</div></div>`;
     return h;
 }
+
+
+// ---------------- supply matrix: goods × islands ----------------
+let mxMode = "net", mxMove = true, mxSel = null;
+const REG_ORDER = { OW: 0, CT: 1, NW: 2, AR: 3, EN: 4 };
+function mxVal(c, mode) {
+    if (!c) return null;
+    if (mode === "net") return c.produced - c.consumed;
+    if (mode === "after") return c.change;
+    return c.change < -0.05 ? c.stock / -c.change : null;        // minutes until empty
+}
+function mxCell(v, mode, sel, g, aid) {
+    const click = `onclick="mxSel={g:${g},aid:${aid}};render()"`;
+    if (v == null) return `<td class="c${sel ? " sel" : ""}" ${click} style="background:var(--panel2);color:var(--dim)">${mode === "runs" ? "–" : "·"}</td>`;
+    if (mode === "runs") {
+        const a = Math.max(0, Math.min(1, 1 - v / 240)), txt = v < 120 ? Math.round(v) + " min" : (v / 60).toFixed(1) + " h";
+        return `<td class="c${sel ? " sel" : ""}" ${click} style="background:rgba(229,103,92,${(0.12 + 0.6 * a).toFixed(2)})">${txt}</td>`;
+    }
+    if (Math.abs(v) < 0.05) return `<td class="c${sel ? " sel" : ""}" ${click} style="background:var(--panel2);color:var(--dim)">0</td>`;
+    const a = Math.min(1, Math.abs(v) / 25), col = v > 0 ? "59,179,154" : "229,103,92";
+    return `<td class="c${sel ? " sel" : ""}" ${click} style="background:rgba(${col},${(0.15 + 0.6 * a).toFixed(2)})">${v > 0 ? "+" : "−"}${Math.abs(v).toFixed(1)}</td>`;
+}
+function renderMatrix() {
+    const reg = $("#f-region").value, q = ($("#f-search").value || "").toLowerCase();
+    const cat = $("#f-cat").value ? new Set(((params.productFilter || []).find(c => c.guid === +$("#f-cat").value) || { products: [] }).products) : null;
+    const isl = model.islands.filter(i => i.owned && i.goods.length && (!reg || i.region === reg))
+        .sort((a, b) => (REG_ORDER[a.region] ?? 9) - (REG_ORDER[b.region] ?? 9) || b.residents - a.residents || a.name.localeCompare(b.name));
+    const go = gameOrder(), cell = new Map();
+    const goods = new Set();
+    for (const i of isl) for (const c of i.goods) { cell.set(i.aid + ":" + c.good, c); goods.add(c.good); }
+    let rows = [...goods].filter(g => !SKIP.has(g) && !/mail/i.test(pname(g)) && (!cat || cat.has(g)) && (!q || pname(g).toLowerCase().includes(q)))
+        .map(g => ({ g, vals: isl.map(i => cell.get(i.aid + ":" + g)) }));
+    rows = rows.filter(r => r.vals.some(c => c && (Math.abs(c.produced) + Math.abs(c.consumed) + Math.abs(c.change) > 0.1)));
+    if (mxMove && mxMode !== "runs") rows = rows.filter(r => r.vals.some(c => c && c.produced - c.consumed > 0.1) && r.vals.some(c => c && c.produced - c.consumed < -0.1));
+    if (mxMode === "runs") rows = rows.filter(r => r.vals.some(c => c && c.change < -0.05 && c.stock / -c.change < 600));
+    const oi = g => go.has(g) ? go.get(g).i : 1e6;
+    rows.sort((a, b) => oi(a.g) - oi(b.g) || pname(a.g).localeCompare(pname(b.g)));
+    const keep = isl.filter((i, k) => rows.some(r => { const c = r.vals[k]; return c && Math.abs(c.produced - c.consumed) + Math.abs(c.change) > 0.05; }));
+    const idx = keep.map(i => isl.indexOf(i));
+    let h = `<div class="panel" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+        <label>Show <select id="mx-mode"><option value="net">Made − used</option><option value="after">After routes and Tobias</option><option value="runs">Stock runs out in</option></select></label>
+        <label><input type="checkbox" id="mx-move" ${mxMove ? "checked" : ""}> Only goods that need moving</label>
+        <span class="dim" style="margin-left:auto">${mxMode === "runs" ? "redder = sooner" : "red = needs bringing in · green = to send · t/min"}</span></div>
+        <p class="note">Made − used is the island's own production minus its own use. After routes and Tobias is the stock change once ships and Tobias are counted:
+        red there means the island is still running down. Stock runs out in uses that change and the stock in the warehouse.</p>`;
+    h += `<div class="grid2" style="grid-template-columns:minmax(0,3fr) minmax(280px,1fr)"><div class="panel" style="overflow-x:auto"><table class="mx"><tr><th>Good</th>` +
+        keep.map(i => `<th class="isl">${esc(i.name).replace(" ", "<br>")}</th>`).join("") + `<th>Empire</th></tr>`;
+    let lastTier = null;
+    for (const r of rows) {
+        const t = go.has(r.g) ? go.get(r.g).tier : "Other";
+        if (t !== lastTier) { h += `<tr class="tier"><td colspan="${keep.length + 2}">${esc(t)}</td></tr>`; lastTier = t; }
+        const vals = idx.map(k => r.vals[k]);
+        const tot = r.vals.reduce((s, c) => s + (c ? (mxMode === "net" ? c.produced - c.consumed : c.change) : 0), 0);
+        h += `<tr><td>${gicon(r.g)}${esc(pname(r.g))}</td>` + vals.map((c, k) => mxCell(mxVal(c, mxMode), mxMode, mxSel && mxSel.g === r.g && mxSel.aid === keep[k].aid, r.g, keep[k].aid)).join("") +
+             (mxMode === "runs" ? `<td></td>` : `<td class="${tot >= 0 ? "pos" : "neg"}" style="font-weight:700">${tot >= 0 ? "+" : "−"}${Math.abs(tot).toFixed(1)}</td>`) + `</tr>`;
+    }
+    h += `</table>${rows.length ? "" : '<p class="dim">Nothing to show with these filters.</p>'}</div><div class="panel" style="position:sticky;top:calc(var(--fh,0px) + 10px)">${mxPanel()}</div></div>`;
+    $("#table").innerHTML = h; $("#ships").innerHTML = "";
+    $("#mx-mode").value = mxMode;
+    $("#mx-mode").onchange = e => { mxMode = e.target.value; render(); };
+    $("#mx-move").onchange = e => { mxMove = e.target.checked; render(); };
+}
+function mxPanel() {
+    if (!mxSel) return `<h2>Click a cell</h2><p class="dim">Pick any good on any island to see how it gets there now and who has it to spare.</p>`;
+    const i = model.islands.find(x => x.aid === mxSel.aid), c = i && i.goods.find(x => x.good === mxSel.g);
+    if (!c) return `<p class="dim">No figures for this cell.</p>`;
+    const rname = new Map(model.routes.map(r => [r.id, r.name]));
+    let h = `<div class="gp-head">${ICONS.get(c.good) ? `<img src="${ICONS.get(c.good)}" alt="">` : ""}<span style="font-size:19px">${esc(pname(c.good))} on ${esc(i.name)}</span></div>
+        <div class="gp-row"><span>Made</span><span>${c.produced.toFixed(1)} t/min</span></div>
+        <div class="gp-row"><span>Used</span><span>${c.consumed.toFixed(1)} t/min</span></div>`;
+    const br = Object.entries(c.byRoute || {}).filter(([, v]) => Math.abs(v) > 0.05);
+    if (br.length || Math.abs(c.tobiasIn - c.tobiasOut) > 0.05) {
+        h += `<h3>Ships and Tobias</h3>` + br.map(([id, v]) => `<div class="gp-row"><span>${esc(rname.get(+id) || "route " + id)}</span><span class="${v > 0 ? "pos" : "neg"}">${v > 0 ? "+" : "−"}${Math.abs(v).toFixed(1)}</span></div>`).join("");
+        const t = c.tobiasIn - c.tobiasOut; if (Math.abs(t) > 0.05) h += `<div class="gp-row"><span>Tobias</span><span class="${t > 0 ? "pos" : "neg"}">${t > 0 ? "+" : "−"}${Math.abs(t).toFixed(1)}</span></div>`;
+    }
+    h += `<div class="gp-row bal ${c.change < -0.05 ? "neg" : "pos"}"><span>Stock change</span><span>${c.change > 0 ? "+" : ""}${c.change.toFixed(1)} t/min</span></div>
+        <div class="gp-row"><span>In the warehouse</span><span>${Math.round(c.stock).toLocaleString("en-GB")} t${c.change < -0.05 ? ` · lasts ${Math.round(c.stock / -c.change)} min` : ""}</span></div>`;
+    const spare = model.islands.filter(x => x.owned && x.aid !== i.aid).map(x => ({ x, cc: x.goods.find(y => y.good === c.good) }))
+        .filter(o => o.cc && o.cc.produced - o.cc.consumed > 0.1)
+        .sort((a, b) => (a.x.region === i.region ? 0 : 1) - (b.x.region === i.region ? 0 : 1) || (b.cc.produced - b.cc.consumed) - (a.cc.produced - a.cc.consumed));
+    h += `<h3>Who has it to spare</h3>` + (spare.length ? spare.slice(0, 6).map(o => {
+        const sends = Object.keys(o.cc.byRoute || {}).some(id => br.some(([b]) => b === id));
+        return `<div class="gp-row"><span>${esc(o.x.name)} ${o.x.region !== i.region ? '<span class="dim">(other region)</span>' : ""}${sends ? ' <span class="dim">(already sending)</span>' : ""}</span><span class="pos">+${(o.cc.produced - o.cc.consumed).toFixed(1)}</span></div>`;
+    }).join("") : `<p class="dim">No island makes more than it uses.</p>`);
+    h += `<p style="margin-top:10px"><a href="#" onclick="showGood(${c.good});return false">Open ${esc(pname(c.good))} in By good →</a></p>`;
+    return h;
+}
+// keep table headings below the sticky filter bar
+new ResizeObserver(() => document.documentElement.style.setProperty("--fh", ($("#filters").offsetHeight || 0) + "px")).observe($("#filters"));
+// collapsible menu, remembered
+try { if (localStorage.getItem("anno-collapsed") === "1") document.body.classList.add("collapsed"); } catch (e) {}
+$("#collapse").onclick = () => { document.body.classList.toggle("collapsed"); try { localStorage.setItem("anno-collapsed", document.body.classList.contains("collapsed") ? "1" : "0"); } catch (e) {} };
 
 window.__net = { get model() { return model; }, load };
 </script>
