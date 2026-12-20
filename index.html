@@ -234,14 +234,14 @@
 <script src="./logistics/vendor/fflate.min.js"></script>
 <script src="./js/params.js"></script>
 <script src="./logistics/annosave.js?v=b5"></script>
-<script src="./logistics/model.js?v=b5"></script>
+<script src="./logistics/model.js?v=b7"></script>
 <script src="./logistics/planner.js?v=b5"></script>
 <script src="./logistics/production.js?v=b5"></script>
 <script src="./logistics/ships.js?v=b5"></script>
 <script src="./logistics/shipchoice.js?v=b5"></script>
 <script src="./logistics/hub.js?v=b5"></script>
 <script src="./logistics/tobias.js?v=b5"></script>
-<script src="./logistics/compare.js?v=b6"></script>
+<script src="./logistics/compare.js?v=b7"></script>
 <script src="./logistics/modifiers.js?v=b7"></script>
 <script>
 "use strict";
@@ -1202,7 +1202,7 @@ async function snapNow(m, name, time) {
 }
 // the demo has one save only: an example earlier point made from it (4 mines fewer, fewer residents, one route not yet set up)
 function demoEarlier(m, time) {
-    const e = JSON.parse(JSON.stringify(m)); e.window.t1 -= 20 * 60000;
+    const e = JSON.parse(JSON.stringify(m)); e.window.t1 -= 20 * 60000; if (e.gameTime) e.gameTime -= 20 * 60000;
     const mine = e.islands.flatMap(i => (i.buildings || []).map(x => ({ i, x }))).filter(o => o.x.guid === 1010305).sort((a, b) => b.x.n - a.x.n)[0];
     if (mine && mine.x.n > 4) { const c = mine.i.goods.find(c => c.good === 1010227); if (c) c.produced *= (mine.x.n - 4) / mine.x.n; mine.x.n -= 4; }
     for (const i of e.islands) { i.residents = Math.round(i.residents * 0.987); for (const c of i.goods) c.consumed *= 0.985; }
@@ -1294,6 +1294,8 @@ function renderCompare() {
         $("#table").innerHTML = h; cmpWire(); return;
     }
     const d = AnnoCompare.diff(other, snapCur, params);
+    if (other.w && other.w === snapCur.w) h += `<p id="demo-flag">These two saves are only ${Math.round((snapCur.t - other.t) / 60000)} min of play apart, and the game's statistics haven't refreshed in between
+        (it does that every 10 minutes of play). Residents, buildings, routes and contracts are compared; goods made and used are the same in both, so pick an earlier save to see those change.</p>`;
     const when = d.mins < 90 ? `${Math.round(d.mins)} min` : `${(d.mins / 60).toFixed(1)} h`;
     const kpi = (lbl, c, fmt, good, sub) => {
         const dd = c.to - c.from, cls = dd === 0 ? "dim" : (dd > 0) === good ? "pos" : "neg";
@@ -1334,7 +1336,7 @@ function cmpWire() {
 }
 
 // ---------------- modifiers: every item and what it would do for this empire ----------------
-let ITEMS = null, modEval = null, modSel = null, modSock = "", modRar = "", modFits = true, modGoods = true;
+let ITEMS = null, modEval = null, modSel = null, modSock = "", modRar = "", modFits = true, modGoods = true, modOwn = false;
 const SOCKET = { GuildHouse: "Trade union", TownHall: "Town hall", HarborOffice: "Harbourmaster", Ship: "Any ship", SailShip: "Sail ships", SteamShip: "Steam ships", AirShip: "Airships" };
 const SOCK_GROUP = a => ["Ship", "SailShip", "SteamShip", "AirShip"].includes(a) ? "ships" : a;
 const RARITY = { Legendary: "#e08a2c", Epic: "#a66bd6", Rare: "#4b8fd9", Uncommon: "#4cae5a", Common: "#9aa7b0" };
@@ -1346,7 +1348,18 @@ async function loadItems() {
 }
 function modEvaluate() {
     if (!ITEMS || !model) return null;
-    if (!modEval || modEval.model !== model) modEval = { model, list: AnnoModifiers.evaluate(model, { params, prod, shipPlan, items: ITEMS, ships: AnnoShips.SHIPS }) };
+    if (!modEval || modEval.model !== model) {
+        modEval = { model, list: AnnoModifiers.evaluate(model, { params, prod, shipPlan, items: ITEMS, ships: AnnoShips.SHIPS }) };
+        // where the items you own are: socketed in a building, fitted to a ship, or kept in an island's item storage
+        const own = new Map(), iname = aid => (model.islands.find(i => i.aid === aid) || { name: "island " + aid }).name;
+        const at = (g, where) => (own.get(g) || own.set(g, []).get(g)).push(where);
+        const its = model.items || { sockets: [], stored: [] };
+        for (const s of its.sockets) for (const g of s.items) at(g, { kind: "socketed", aid: s.aid, text: iname(s.aid) });
+        for (const sh of model.ships || []) for (const g of sh.items || []) at(g, { kind: "ship", text: sh.name || "a ship", route: sh.route });
+        for (const s of its.stored) at(s.guid, { kind: "stored", aid: s.aid, text: iname(s.aid) });
+        for (const r of modEval.list) r.own = own.get(r.item.guid) || [];
+        modEval.hasOwn = !!model.items;
+    }
     return modEval.list;
 }
 const itemImg = (it, px = 38) => `<span class="it-ic" style="--rc:${RARITY[it.rarity] || RARITY.Common};width:${px + 6}px;height:${px + 6}px">${it.icon ? `<img src="./logistics/img/items/${esc(it.icon)}" alt="" style="width:${px}px;height:${px}px">` : ""}</span>`;
@@ -1374,7 +1387,7 @@ function renderMods() {
     $("#ships").innerHTML = "";
     if (!ITEMS) { $("#table").innerHTML = `<p class="dim">Loading the item list…</p>`; loadItems().then(render).catch(e => { $("#table").innerHTML = `<p class="bad">Could not load the items: ${esc(e.message)}</p>`; }); return; }
     const all = modEvaluate(), q = ($("#f-search").value || "").toLowerCase();
-    const list = all.filter(r => (!modSock || SOCK_GROUP(r.item.alloc) === modSock) && (!modRar || r.item.rarity === modRar) && (!modFits || r.best) &&
+    const list = all.filter(r => (!modOwn || r.own.length) && (!modSock || SOCK_GROUP(r.item.alloc) === modSock) && (!modRar || r.item.rarity === modRar) && (!modFits || r.best) &&
         (!modGoods || r.kind === "ship" ? true : (r.item.productivity || r.item.extra || r.item.newInput || r.item.workforce || r.item.providedNeeds)) &&
         (!modGoods || r.kind !== "ship" || r.item.speed || r.item.loading || r.item.cargoSlowdown) &&
         (!q || r.item.name.toLowerCase().includes(q) || (r.best && r.best.goods && r.best.goods.some(g => pname(g.good).toLowerCase().includes(q)))));
@@ -1384,6 +1397,7 @@ function renderMods() {
         <select id="mod-rar"><option value="">All rarities</option>${RAR_ORDER.map(r => `<option ${modRar === r ? "selected" : ""}>${r}</option>`).join("")}</select>
         <label><input type="checkbox" id="mod-fits" ${modFits ? "checked" : ""}> Fits buildings or ships I have</label>
         <label><input type="checkbox" id="mod-goods" ${modGoods ? "checked" : ""}> Only items that change goods or ships</label>
+        <label title="${modEval.hasOwn ? "" : "The demo has no item data; choose your own save"}"><input type="checkbox" id="mod-own" ${modOwn ? "checked" : ""} ${modEval.hasOwn ? "" : "disabled"}> Only items I own</label>
         <span class="dim" style="margin-left:auto">${list.length} of ${all.length} items · biggest gain for your empire first</span></div>
         <p class="note">Item data from the game files (via the community AssetViewer). Gains use your save: the buildings and their productivity on each island,
         what the island makes and uses, and each route's measured capacity. A trade union or town hall only reaches buildings in its range, so the island figures are "up to".
@@ -1394,6 +1408,7 @@ function renderMods() {
             return `<div class="mod-row ${modSel === it.guid ? "sel" : ""} ${r.best ? "" : "faded"}" onclick="modSel=${it.guid};render()">${itemImg(it)}
                 <div class="w"><b>${esc(it.name)}</b> <span class="rar" style="color:${RARITY[it.rarity]}">${esc(it.rarity)}</span>
                 <div class="dim">${esc(SOCKET[it.alloc] || it.alloc)} · ${esc(itemEffects(it).slice(0, 3).join(", "))}</div>
+                ${r.own.length ? `<div>${ownText(r.own)}</div>` : ""}
                 <div>${modHeadline(r)} ${r.tags.map(t => `<span class="tag ${/Fixes|keep up/.test(t) ? "ship" : "stock"}">${esc(t)}</span>`).join("")}</div></div></div>`;
         }).join("") + (list.length > 120 ? `<p class="dim">${list.length - 120} more; narrow with the filters or search.</p>` : "") + (list.length ? "" : `<p class="dim">No items with these filters.</p>`) +
         `</div><div class="panel" style="position:sticky;top:calc(var(--fh,0px) + 10px)">${modPanel(all.find(r => r.item.guid === modSel))}</div></div>`;
@@ -1401,11 +1416,13 @@ function renderMods() {
     $("#mod-rar").onchange = e => { modRar = e.target.value; render(); };
     $("#mod-fits").onchange = e => { modFits = e.target.checked; render(); };
     $("#mod-goods").onchange = e => { modGoods = e.target.checked; render(); };
+    $("#mod-own").onchange = e => { modOwn = e.target.checked; render(); };
 }
 function modPanel(r) {
     if (!r) return `<h2>Pick an item</h2>`;
     const it = r.item;
     let h = `<div class="gp-head">${itemImg(it, 44)}<div><div>${esc(it.name)}</div><div style="font:13px system-ui;color:${RARITY[it.rarity]}">${esc(it.rarity)} · <span class="dim">${esc(SOCKET[it.alloc] || it.alloc)}</span></div></div></div>
+        ${r.own.length ? `<p>${ownText(r.own, true)}</p>` : ""}
         <p>${esc(itemEffects(it).join(" · ") || "no effect on goods")}${(it.other || []).length ? `<br><span class="dim">${esc(it.other.join(" · "))}</span>` : ""}</p>`;
     if (!r.best) return h + `<p class="dim">None of your buildings${it.alloc in { Ship: 1, SailShip: 1, SteamShip: 1, AirShip: 1 } ? " or routes" : ""} would change with it.</p>`;
     if (r.kind === "ship") {
@@ -1443,6 +1460,15 @@ function modPanel(r) {
     return h;
 }
 const modTodoText = {};
+function ownText(own, long) {
+    const by = k => own.filter(o => o.kind === k);
+    const grp = l => { const c = {}; for (const o of l) c[o.text] = (c[o.text] || 0) + 1; return Object.entries(c).map(([t, n]) => esc(t) + (n > 1 ? ` ×${n}` : "")).join(", "); };
+    const parts = [];
+    if (by("socketed").length) parts.push(`<span class="tag ship">in use</span>socketed on ${grp(by("socketed"))}`);
+    if (by("ship").length) parts.push(`<span class="tag ship">in use</span>on ${grp(by("ship"))}`);
+    if (by("stored").length) parts.push(`<span class="tag stock">in storage</span>${grp(by("stored"))}`);
+    return parts.join(" · ") + (long && (by("socketed").length || by("ship").length) ? `<br><span class="dim" style="font-size:12px">Where it is in use, its effect is already in your measured figures.</span>` : "");
+}
 const plural = (s, n) => n === 1 ? s : /[^aeiou]y$/.test(s) ? s.slice(0, -1) + "ies" : /s$/.test(s) ? s : s + "s";
 function extraTodos() { try { return JSON.parse(localStorage.getItem("anno-todo-extra") || "[]"); } catch (e) { return []; } }
 function modTodo(guid) {

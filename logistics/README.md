@@ -35,7 +35,7 @@ AssetViewer data (github.com/anno-mods/AssetViewer): 875 trade union, town hall,
 ship items with rarity, effects and the buildings they affect. `modifiers.js` works out each item's
 gain on every island (productivity, extra goods, input swaps, workforce, needs it provides) and on
 every route (speed, loading, slowdown when loaded), from the save's buildings and measured figures.
-Not yet: which items you own and where they are socketed.
+Which items you own comes from the save: SocketContainer/SocketItems on buildings and ships, and each island's AreaItemManager storage.
 
 ## Planned
 

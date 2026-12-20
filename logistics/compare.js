@@ -40,7 +40,7 @@
         for (const s of model.ships || []) { const t = SH[s.guid]; const k = t ? t.name : "#" + s.guid; fleet[k] = (fleet[k] || 0) + 1; }
         const upkeep = (model.ships || []).filter(s => s.route).reduce((t, s) => t + (SH[s.guid] ? SH[s.guid].upkeep : 0), 0);
         return {
-            v: VERSION, t: model.window.t1, at: meta.at || Date.now(), name: meta.name || "", example: !!meta.example,
+            v: VERSION, t: model.gameTime || model.window.t1, w: model.window.t1, at: meta.at || Date.now(), name: meta.name || "", example: !!meta.example,
             residents: Math.round(model.residents), short: prod.filter(p => p.status === "short").length,
             routesShort: shipPlan.filter(r => r.short).map(r => ({ id: r.route.id, n: r.route.name, need: r1(r.needT), cap: r1(r.current.capacity),
                 best: r.best ? `${r.best.n > 1 ? r.best.n + "× " : ""}${r.best.name}` : null })),
@@ -106,8 +106,14 @@
         // Tobias contracts
         const ck = c => `${c.aid}:${c.out}:${c.get}`;
         const ca = new Map(a.contracts.map(c => [ck(c), c])), cb = new Map(b.contracts.map(c => [ck(c), c]));
-        for (const [k, c] of cb) if (!ca.has(k)) changes.push({ kind: "tobias", good: c.get, score: 50, title: `Tobias: new ${pname(c.get)} contract`, sub: `${c.o.toLocaleString("en-GB")} ${pname(c.out)} → ${c.g.toLocaleString("en-GB")} ${pname(c.get)} per visit, ${iname(c.aid)}` });
-        for (const [k, c] of ca) if (!cb.has(k)) changes.push({ kind: "tobias", good: c.get, score: 50, title: `Tobias: ${pname(c.get)} contract ended`, sub: `was ${c.g.toLocaleString("en-GB")} t per visit` });
+        const deal = c => `${c.o.toLocaleString("en-GB")} ${pname(c.out)} → ${c.g.toLocaleString("en-GB")} ${pname(c.get)}`;
+        const ended = [...ca].filter(([k]) => !cb.has(k)).map(([, c]) => c);
+        for (const [k, c] of cb) if (!ca.has(k)) {
+            const was = ended.findIndex(x => x.aid === c.aid && x.get === c.get);      // same island and good: the contract was changed
+            if (was >= 0) { const w = ended.splice(was, 1)[0]; changes.push({ kind: "tobias", good: c.get, score: 50, title: `Tobias: ${pname(c.get)} contract changed`, sub: `${deal(w)} → now ${deal(c)} per visit, ${iname(c.aid)}` }); }
+            else changes.push({ kind: "tobias", good: c.get, score: 50, title: `Tobias: new ${pname(c.get)} contract`, sub: `${deal(c)} per visit, ${iname(c.aid)}` });
+        }
+        for (const c of ended) changes.push({ kind: "tobias", good: c.get, score: 50, title: `Tobias: ${pname(c.get)} contract ended`, sub: `was ${deal(c)} per visit, ${iname(c.aid)}` });
         changes.sort((x, y) => y.score - x.score);
 
         // ---- goods that got better or worse, with a reason ----

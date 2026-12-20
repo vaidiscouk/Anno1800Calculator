@@ -120,6 +120,7 @@
         const maps = new Map();                         // sguid -> { islands (templates), centres (area id -> x,z) }
         const buildings = new Map();                    // aid -> Map(guid -> { n, prodSum, prodN })
         const piers = new Map();                        // aid -> number of loading piers
+        const sockets = [], stored = [];                // items socketed in buildings, items kept in island storage
         const r = await A.readSave(file, (sguid, sroot) => {
             // island templates on this region's map (every island, owned or not): corner position + size class
             const mt = first(sroot, "GameSessionManager", "MapTemplate");
@@ -168,6 +169,11 @@
                         }
                     }
                     const ptv = first(o, "PropertyTradeRouteVehicle");
+                    // items socketed in this object (trade union, town hall, harbourmaster, ship)
+                    const sk = first(o, "ItemContainer", "SocketContainer", "SocketItems");
+                    const sitems = sk ? all(sk, "t1").map(t => i32(first(t, "GUID") && first(t, "GUID").v)).filter(Boolean) : [];
+                    if (am_id && sitems.length && !first(o, "Walking"))
+                        sockets.push({ aid: am_id, building: i32(first(o, "guid") && first(o, "guid").v), items: sitems });
                     if (!ptv || !first(o, "Walking")) continue;
                     const pid = first(o, "ParticipantID", "id");
                     if (pid && u16(pid.v) !== 0) continue;
@@ -175,9 +181,11 @@
                     ships.push({ guid: i32(first(o, "guid") && first(o, "guid").v), sguid,
                                  name: utf16(first(o, "Nameable", "VehicleName") && first(o, "Nameable", "VehicleName").v),
                                  route: i32(first(ptv, "TradeRouteID") && first(ptv, "TradeRouteID").v),
-                                 slots: all(sl, "t1").length });
+                                 slots: all(sl, "t1").length, items: sitems });
                 }
                 if (am_id && sn > 20) maps.get(sguid).centres.set(am_id, { x: sx / sn, z: sz / sn });
+                if (am_id) for (const sl of all(first(am, "AreaItemManager", "AreaSlotContainer", "SlotList"), "t1"))
+                    for (const st of all(first(sl, "Stack"), "t1")) { const g = i32(first(st, "GUID") && first(st, "GUID").v); if (g) stored.push({ aid: am_id, guid: g }); }
             }
             for (const [ak, area] of pairs(first(sroot, "GameSessionManager", "AreaInfo"))) {
                 const aid = u16(ak.v);
@@ -240,10 +248,13 @@
             }
         }
         for (const i of model.islands) i.piers = piers.get(i.aid) || 0;
+        const mine = new Set(model.islands.filter(i => i.owned).map(i => i.aid));
+        model.items = { sockets: sockets.filter(x => mine.has(x.aid)), stored: stored.filter(x => mine.has(x.aid)) };
         for (const i of model.islands) {
             const m = buildings.get(i.aid);
             i.buildings = m ? [...m].map(([guid, b]) => ({ guid, n: b.n, productivity: b.prodN ? b.prodSum / b.prodN : null })) : [];
         }
+        { const gt = first(r.main, "MetaGameManager", "GameTotal"); model.gameTime = gt ? i64(gt.v) : null; }    // play time in ms when saved
         model.read = { ms: r.ms, nodes: r.nodes, regions: r.regions, rawMB: r.rawMB };
         return model;
     }
