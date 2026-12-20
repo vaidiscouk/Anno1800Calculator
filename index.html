@@ -46,7 +46,7 @@
     </p>
     <div id="table"></div>
     <div id="ships"></div>
-    <p class="note">All figures are tonnes per minute over the window shown (the game's own statistics window, about 110 minutes, ending at the save).
+    <p class="note" id="good-note">All figures are tonnes per minute over the window shown (the game's own statistics window, about 110 minutes, ending at the save).
     <b>Made</b> and <b>Used</b> are the game's statistics. <b>Routes</b> and <b>Tobias</b> are every logged ship visit in the window.
     <b>Change</b> is the stock change over the window. <b>Not in logs</b> is what is left over:
     + means goods arrived that no log shows, − means goods left that no log shows (or Made/Used is off).
@@ -112,6 +112,7 @@ function render() {
     $("#hide-small").parentElement.style.display = ["overview", "plan", "prod", "ships", "hubs", "tobias"].includes(tab) ? "none" : "";
     $("#good").style.display = tab === "good" || tab === "hubs" ? "" : "none";
     const isl = new Map(model.islands.map(i => [i.aid, i]));
+    $("#good-note").style.display = tab === "good" || tab === "island" ? "" : "none";
     if (tab === "overview") return renderOverview();
     if (tab === "plan") return renderPlan(isl);
     if (tab === "prod") return renderProd();
