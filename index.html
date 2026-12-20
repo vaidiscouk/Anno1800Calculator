@@ -2,58 +2,133 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<title>Anno 1800 – empire planner</title>
+<title>Empire planner – Anno 1800</title>
+<link rel="icon" href="./icon.png">
 <style>
-    body { font: 14px/1.45 system-ui, "Segoe UI", sans-serif; margin: 20px; color: #222; }
-    button, label.btn { padding: 5px 11px; margin-right: 6px; cursor: pointer; border: 1px solid #1d3b53; background: #1d3b53; color: #fff; border-radius: 4px; font: inherit; }
-    button.tab { background: #fff; color: #1d3b53; } button.tab.on { background: #1d3b53; color: #fff; }
-    #pick-file { display: none; }
-    select, input { font: inherit; padding: 4px; }
-    table { border-collapse: collapse; margin-top: 10px; }
-    td, th { border: 1px solid #ddd; padding: 3px 8px; text-align: right; white-space: nowrap; }
-    th { background: #f3f5f7; position: sticky; top: 0; }
-    td:first-child, th:first-child { text-align: left; }
-    tr.tot td { font-weight: 600; background: #fafafa; }
-    .pos { color: #2e7d32; } .neg { color: #c62828; } .dim { color: #aaa; }
-    .warn { background: #fff4e0; }
-    .ok { color: #2e7d32; font-weight: 600; } .bad { color: #c62828; font-weight: 600; }
-    .note { color: #555; max-width: 1000px; }
-    #log { background: #f6f6f6; padding: 8px; white-space: pre-wrap; font: 12px monospace; max-height: 160px; overflow: auto; }
-    ul.ship { margin: 6px 0; padding-left: 20px; }
+    :root { --bg:#0f1e28; --panel:#132734; --panel2:#18313f; --line:#24465a; --text:#dbe7ee; --dim:#7f9aab; --accent:#3fb59b; --accent2:#2a8f7a;
+            --red:#e5675c; --amber:#e0a63c; --green:#4cc38a; --head:#cfe0e8; --warnbg:rgba(224,166,60,.10); }
+    body.light { --bg:#f4f6f8; --panel:#ffffff; --panel2:#eef3f6; --line:#d3dde4; --text:#1d2b34; --dim:#6b7f8c; --accent:#1f8f78; --accent2:#1f8f78;
+                 --red:#c62828; --amber:#b7791f; --green:#2e7d32; --head:#1d3b53; --warnbg:#fff4e0; }
+    * { box-sizing: border-box; }
+    body { margin:0; font:14px/1.45 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--text); }
+    a { color: var(--accent); }
+    #side { position:fixed; left:0; top:0; bottom:0; width:210px; background:var(--panel); border-right:1px solid var(--line); padding:14px 0; overflow:auto; }
+    #brand { padding:0 18px 14px; border-bottom:1px solid var(--line); margin-bottom:8px; }
+    #brand b { font:600 20px/1.1 Georgia, serif; letter-spacing:1px; color:var(--head); display:block; }
+    #brand span { color:var(--dim); font-style:italic; font-size:12px; }
+    nav button.tab { display:flex; align-items:center; gap:10px; width:100%; text-align:left; background:none; border:0; border-left:3px solid transparent;
+                     color:var(--text); padding:9px 18px; font:inherit; font-size:15px; cursor:pointer; border-radius:0; margin:0; }
+    nav button.tab:hover { background:var(--panel2); }
+    nav button.tab.on { background:var(--panel2); border-left-color:var(--accent); color:var(--head); font-weight:600; }
+    nav hr { border:0; border-top:1px solid var(--line); margin:8px 18px; }
+    nav a.navlink { display:block; padding:9px 18px; color:var(--text); text-decoration:none; font-size:15px; }
+    #main { margin-left:210px; padding:16px 22px 40px; }
+    h1 { font:600 30px/1.2 Georgia, serif; margin:0 0 6px; color:var(--head); }
+    h3 { color:var(--head); margin:18px 0 6px; }
+    #topbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 18px; color:var(--dim); margin-bottom:10px; }
+    #topbar b { color:var(--text); }
+    #live { display:inline-flex; align-items:center; gap:6px; }
+    #live i { width:9px; height:9px; border-radius:50%; background:var(--dim); display:inline-block; }
+    #live.on i { background:var(--green); } #live.stale i { background:var(--amber); }
+    .btn, button { padding:6px 12px; cursor:pointer; border:1px solid var(--accent2); background:transparent; color:var(--accent); border-radius:5px; font:inherit; margin:0; }
+    .btn.primary, button.primary { background:var(--accent2); color:#fff; }
+    #pick-file { display:none; }
+    select, input[type=search] { font:inherit; padding:6px 8px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:5px; }
+    #filters { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 0 12px; border-top:1px solid var(--line); border-bottom:1px solid var(--line); margin-bottom:14px; }
+    #filters input[type=search] { min-width:240px; flex:1; }
+    .kpis { display:grid; grid-template-columns:repeat(4, minmax(170px, 1fr)); gap:12px; margin-bottom:14px; }
+    .kpi { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 16px; display:flex; gap:14px; align-items:center; cursor:pointer; }
+    .kpi .ic { font-size:30px; width:40px; text-align:center; }
+    .kpi .lbl { color:var(--dim); } .kpi .val { font:600 30px/1.1 Georgia, serif; color:var(--head); } .kpi .sub { color:var(--dim); font-size:12px; }
+    .kpi.alert .val { color:var(--red); }
+    .grid2 { display:grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap:14px; align-items:start; }
+    .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin-bottom:14px; overflow:auto; }
+    .panel h2 { font:600 19px/1.2 Georgia, serif; margin:0 0 8px; color:var(--head); }
+    table { border-collapse:collapse; margin-top:8px; }
+    td, th { border-bottom:1px solid var(--line); padding:5px 9px; text-align:right; white-space:nowrap; }
+    th { color:var(--dim); font-weight:600; position:sticky; top:0; background:var(--panel); }
+    td:first-child, th:first-child { text-align:left; }
+    tr.tot td { font-weight:600; }
+    tr.click { cursor:pointer; } tr.click:hover td { background:var(--panel2); }
+    .gi { width:24px; height:24px; vertical-align:middle; margin-right:8px; }
+    .pos { color:var(--green); } .neg { color:var(--red); } .dim { color:var(--dim); }
+    .warn td, tr.warn { background:var(--warnbg); }
+    .ok { color:var(--green); font-weight:600; } .bad { color:var(--red); font-weight:600; }
+    .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:9px; border:1px solid; margin-right:6px; }
+    .tag.build { color:#6fb3ff; } .tag.ship { color:var(--accent); } .tag.tobias { color:#c49bff; } .tag.stock { color:var(--amber); } .tag.gather { color:var(--dim); }
+    .todo li { list-style:none; margin:0 0 6px; display:flex; gap:8px; align-items:flex-start; }
+    .todo ul { padding:0; margin:0; } .todo li.done span.t { text-decoration:line-through; color:var(--dim); }
+    .note { color:var(--dim); max-width:1000px; display:none; }
+    body.explain .note { display:block; }
+    #drawer { position:fixed; top:0; right:0; bottom:0; width:430px; max-width:95vw; background:var(--panel); border-left:1px solid var(--line); padding:16px;
+              overflow:auto; transform:translateX(105%); transition:transform .2s; box-shadow:-8px 0 20px rgba(0,0,0,.3); z-index:5; }
+    #drawer.open { transform:none; }
+    #drawer .x { float:right; }
+    details#logbox { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 14px; margin-top:18px; }
+    #log { white-space:pre-wrap; font:12px monospace; max-height:200px; overflow:auto; color:var(--dim); }
+    ul.ship { margin:6px 0; padding-left:20px; }
+    svg text { fill: var(--text); }
+    #status p { margin:4px 0; }
 </style>
 </head>
 <body>
-<h2>Anno 1800 – empire planner</h2>
-<p>
-    <button id="pick-folder">Choose save folder</button>
-    <button id="reconnect" style="display:none">Reconnect to folder</button>
-    <label class="btn" for="pick-file">Or pick one save file</label><input type="file" id="pick-file" accept=".a7s">
-    <a class="btn" href="./calculator.html" style="text-decoration:none;padding:6px 11px;border:1px solid #1d3b53;border-radius:4px;color:#1d3b53">Calculator</a>
-</p>
-<div id="status"></div>
-<div id="view" style="display:none">
-    <p>
-        <button class="tab on" data-tab="overview">Overview</button>
-        <button class="tab" data-tab="good">By good</button>
-        <button class="tab" data-tab="island">By island</button>
-        <button class="tab" data-tab="plan">Load plan</button>
-        <button class="tab" data-tab="prod">Production</button>
-        <button class="tab" data-tab="ships">Ships</button>
-        <button class="tab" data-tab="hubs">Hubs</button>
-        <button class="tab" data-tab="tobias">Tobias</button>
-        &nbsp; <select id="good"></select> <select id="island" style="display:none"></select> <select id="route" style="display:none"></select>
-        &nbsp; <label><input type="checkbox" id="hide-small" checked> hide rows under 0.1 t/min</label>
-    </p>
-    <div id="table"></div>
-    <div id="ships"></div>
-    <p class="note" id="good-note">All figures are tonnes per minute over the window shown (the game's own statistics window, about 110 minutes, ending at the save).
-    <b>Made</b> and <b>Used</b> are the game's statistics. <b>Routes</b> and <b>Tobias</b> are every logged ship visit in the window.
-    <b>Change</b> is the stock change over the window. <b>Not in logs</b> is what is left over:
-    + means goods arrived that no log shows, − means goods left that no log shows (or Made/Used is off).
-    Rows with a large figure there are highlighted.</p>
+<div id="side">
+    <div id="brand"><b>EMPIRE<br>PLANNER</b><span>Anno 1800</span></div>
+    <nav>
+        <button class="tab on" data-tab="overview">📊 Overview</button>
+        <button class="tab" data-tab="good">📦 By good</button>
+        <button class="tab" data-tab="island">🏝 By island</button>
+        <button class="tab" data-tab="plan">📋 Load plan</button>
+        <button class="tab" data-tab="prod">🏭 Production</button>
+        <button class="tab" data-tab="ships">🚢 Ships</button>
+        <button class="tab" data-tab="hubs">🔀 Hubs</button>
+        <button class="tab" data-tab="maps">🗺 Maps</button>
+        <button class="tab" data-tab="tobias">⚓ Tobias</button>
+        <hr>
+        <a class="navlink" href="./calculator.html">🧮 Calculator</a>
+        <hr>
+        <div style="padding:4px 18px;display:grid;gap:8px">
+            <label><input type="checkbox" id="explain"> Show explanations</label>
+            <label><input type="checkbox" id="light"> Light theme</label>
+        </div>
+    </nav>
 </div>
-<h3>Log</h3>
-<div id="log"></div>
+<div id="main">
+    <h1 id="title">Empire overview</h1>
+    <div id="topbar">
+        <span>💾 Save: <b id="t-save">–</b></span>
+        <span>🗺 Regions: <b id="t-regions">–</b></span>
+        <span>🏝 Islands: <b id="t-islands">–</b></span>
+        <span>🕑 Saved: <b id="t-time">–</b></span>
+        <span id="live"><i></i><span id="t-live">no folder</span></span>
+        <span style="margin-left:auto;display:flex;gap:8px">
+            <button id="pick-folder" class="primary">📁 Choose save folder</button>
+            <button id="reconnect" style="display:none" class="primary">Reconnect to folder</button>
+            <label class="btn" for="pick-file">Pick one save</label><input type="file" id="pick-file" accept=".a7s">
+        </span>
+    </div>
+    <div id="status"></div>
+    <div id="view" style="display:none">
+        <div id="filters">
+            <select id="f-region"><option value="">All regions</option></select>
+            <select id="f-island"><option value="">All islands</option></select>
+            <select id="f-good"><option value="">All goods</option></select>
+            <input type="search" id="f-search" placeholder="🔍 Search good, island, route…">
+            <select id="good" title="Good"></select> <select id="island" title="Island"></select> <select id="route" title="Route"></select>
+            <label><input type="checkbox" id="hide-small" checked> hide rows under 0.1 t/min</label>
+            <span class="dim" style="margin-left:auto">Units: t/min</span>
+        </div>
+        <div id="table"></div>
+        <div id="ships"></div>
+        <p class="note" id="good-note">All figures are tonnes per minute over the window shown (the game's own statistics window, about 110 minutes, ending at the save).
+        <b>Made</b> and <b>Used</b> are the game's statistics. <b>Routes</b> and <b>Tobias</b> are every logged ship visit in the window.
+        <b>Change</b> is the stock change over the window. <b>Not in logs</b> is what is left over:
+        + means goods arrived that no log shows, − means goods left that no log shows (or Made/Used is off).
+        Rows with a large figure there are highlighted.</p>
+    </div>
+    <details id="logbox"><summary>☰ Log</summary><div id="log"></div></details>
+</div>
+<div id="drawer"><button class="x" onclick="closeDrawer()">✕</button><div id="drawer-body"></div></div>
 
 <script src="./logistics/vendor/fflate.min.js"></script>
 <script src="./js/params.js"></script>
@@ -69,7 +144,7 @@
 "use strict";
 const $ = s => document.querySelector(s);
 const log = m => { $("#log").textContent += new Date().toLocaleTimeString("en-GB") + "  " + m + "\n"; };
-const status = (m, cls) => $("#status").innerHTML = `<p class="${cls || ""}">${m}</p>`;
+const status = (m, cls) => $("#status").innerHTML = m ? `<p class="${cls || ""}">${m}</p>` : "";
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 const PNAME = new Map((window.params ? params.products : []).map(p => [p.guid, (p.locaText && p.locaText.english) || p.name]));
@@ -103,17 +178,24 @@ function table(rows, firstHead, totals) {
     return h + "</table>";
 }
 
+const TITLES = { overview: "Empire overview", good: "By good", island: "By island", plan: "Load plan", prod: "Production",
+                 ships: "Ships", hubs: "Hubs", maps: "Maps", tobias: "Captain Tobias" };
 function render() {
     if (!model) return;
+    closeDrawer();
+    $("#title").textContent = TITLES[tab] || "";
     const hide = $("#hide-small").checked;
-    $("#good").style.display = tab === "good" ? "" : "none";
-    $("#island").style.display = tab === "island" ? "" : "none";
-    $("#route").style.display = tab === "plan" ? "" : "none";
-    $("#hide-small").parentElement.style.display = ["overview", "plan", "prod", "ships", "hubs", "tobias"].includes(tab) ? "none" : "";
-    $("#good").style.display = tab === "good" || tab === "hubs" ? "" : "none";
+    const show = (sel, on) => $(sel).style.display = on ? "" : "none";
+    show("#good", tab === "good" || tab === "hubs"); show("#island", tab === "island"); show("#route", tab === "plan");
+    show("#hide-small", false); $("#hide-small").parentElement.style.display = tab === "good" || tab === "island" ? "" : "none";
+    for (const f of ["#f-region", "#f-island", "#f-good", "#f-search"]) show(f, tab === "overview" || tab === "maps");
+    show("#f-island", tab === "overview"); show("#f-good", tab === "overview");
     const isl = new Map(model.islands.map(i => [i.aid, i]));
-    $("#good-note").style.display = tab === "good" || tab === "island" ? "" : "none";
+    $("#good-note").style.display = "";
+    $("#good-note").classList.toggle("note", true);
+    if (tab !== "good" && tab !== "island") $("#good-note").style.display = "none";
     if (tab === "overview") return renderOverview();
+    if (tab === "maps") return renderMaps();
     if (tab === "plan") return renderPlan(isl);
     if (tab === "prod") return renderProd();
     if (tab === "ships") return renderShips();
@@ -218,37 +300,6 @@ function renderPlan(isl) {
 }
 
 // ---------------- overview: the whole empire on one screen ----------------
-function goTab(t) { tab = t; document.querySelectorAll("button.tab").forEach(x => x.classList.toggle("on", x.dataset.tab === t)); render(); window.scrollTo(0, 0); }
-function renderOverview() {
-    const card = (title, body, t) => `<div style="display:inline-block;vertical-align:top;width:340px;border:1px solid #ccd;border-radius:6px;padding:10px 12px;margin:0 10px 10px 0">
-        <div style="font-weight:600;margin-bottom:6px">${title}${t ? ` <a href="#" onclick="goTab('${t}');return false" style="float:right;font-weight:normal">open →</a>` : ""}</div>${body}</div>`;
-    const li = a => a.length ? "<ul style='margin:0;padding-left:18px'>" + a.map(x => `<li>${x}</li>`).join("") + "</ul>" : '<span class="ok">nothing to do</span>';
-    const short = prod.filter(x => x.status === "short");
-    const shipsShort = shipPlan.filter(r => r.short);
-    const saving = shipPlan.reduce((t, r) => t + Math.max(0, r.saving), 0);
-    const tob = AnnoTobias.compare(model, params, prod);
-    const rv = tob.review || [];
-    const reserves = (plan.reserves || []).filter(r => !/mail/i.test(pname(r.good)) && r.now < r.suggest * 0.5);
-    const sites = AnnoProduction.sites(model, params).filter(x => x.moves.some(m => m.movable > 0));
-    let h = "";
-    h += card("Empire", `${Math.round(model.residents).toLocaleString("en-GB")} residents, growing ${(model.growth * 100).toFixed(1)} % per hour.<br>
-        ${model.islands.filter(i => i.owned && i.residents > 0).length} inhabited islands, ${model.routes.filter(r => r.active).length} routes,
-        ${(model.ships || []).filter(s => s.route).length} ships on routes. Plans are sized 1 h ahead.`);
-    h += card(`Goods short (${short.length})`, li(short.slice(0, 6).map(x => `${esc(pname(x.good))}: ${(-x.balance).toFixed(1)} t/min` +
-        (x.advice[0] && x.advice[0].kind === "add" ? ` → ${x.advice[0].n} × ${esc(x.advice[0].factory.name)}` : ""))), "prod");
-    h += card(`Routes that can't keep up (${shipsShort.length})`, li(shipsShort.slice(0, 6).map(r => `${esc(r.route.name)}: carries ${r.current.capacity.toFixed(0)} of ${r.needT.toFixed(0)} t/min` +
-        (r.best ? ` → ${r.best.n} × ${esc(r.best.name)}` : ""))), "ships");
-    h += card("Ships", `Possible upkeep saving: <b>${saving.toLocaleString("en-GB")}</b>.<br>` + li(shipPlan.filter(r => r.saving > 300).slice(0, 4)
-        .map(r => `${esc(r.route.name)}: ${r.best.n} × ${esc(r.best.name)} saves ${r.saving}`)), "ships");
-    h += card("Tobias contracts", li(rv.filter(v => v.verdict !== "keep" && v.verdict !== "unknown").slice(0, 6)
-        .map(v => `${esc(pname(v.good))}: ${v.verdict === "end" ? "end it" : v.verdict + " to ~" + v.perVisitNeeded + " t/visit"}`)), "tobias");
-    h += card(`Minimum stock to set (${reserves.length})`, li(reserves.slice(0, 6).map(r => `${esc(r.island)} ${esc(pname(r.good))}: ${r.now} → ${r.suggest}`)), "plan");
-    h += card(`Gather production (${sites.length})`, li(sites.slice(0, 6).map(x => `${esc(pname(x.good))} → ${esc(x.main.name)}`)), "prod");
-    h += card("Hubs", `With one hub per region: ${hubNet.viaHub.routes} links instead of ${model.routes.filter(r => r.active).length} routes now.<br>
-        Hubs: ${hubNet.hubs.map(x => esc(x.name)).join(", ")}`, "hubs");
-    $("#table").innerHTML = h; $("#ships").innerHTML = "";
-}
-
 // ---------------- production check ----------------
 const REGION_NAME = new Map((window.params ? params.regions : []).map(r => [r.guid, (r.locaText && r.locaText.english) || r.name]));
 function renderProd() {
@@ -482,7 +533,7 @@ function fillPickers() {
 }
 
 async function load(file, why) {
-    status(`Reading ${esc(file.name)} (${why})…`);
+    status(`Reading ${esc(file.name)} (${why})…`, "dim");
     try {
         const t = performance.now();
         const m = await AnnoModel.build(file, { factories: new Set((window.params ? params.factories : []).map(f => f.guid)) });
@@ -492,10 +543,15 @@ async function load(file, why) {
         prod = window.params ? AnnoProduction.check(m, params) : [];
         shipPlan = AnnoShipChoice.choose(m, plan);
         hubNet = AnnoHub.network(m, { hubs: hubChoice, skip: (window.params ? params.products : []).filter(p => /mail/i.test(p.name || "")).map(p => p.guid) });
-        fillPickers(); render();
+        savedAt = file.lastModified;
+        $("#t-save").textContent = file.name;
+        $("#t-regions").textContent = new Set(m.islands.filter(i => i.owned).map(i => i.region)).size;
+        $("#t-islands").textContent = m.islands.filter(i => i.owned && (i.residents > 0 || i.goods.length)).length;
+        $("#t-time").textContent = new Date(file.lastModified).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+        status("");
+        remember(m);
+        fillPickers(); fillFilters(); render();
         $("#view").style.display = "";
-        const end = new Date(file.lastModified);
-        status(`<b>${esc(file.name)}</b> saved ${end.toLocaleString("en-GB")} · ${Math.round(m.residents).toLocaleString("en-GB")} residents, growing ${(m.growth * 100).toFixed(1)} %/h — plans are sized 1 h ahead · read in ${((performance.now() - t) / 1000).toFixed(1)} s · window ${m.window.mins.toFixed(0)} min · ${m.islands.filter(i => i.owned).length} islands · ${m.routes.filter(r => r.active).length} routes`, "ok");
         log(`${why}: ${file.name}, model built in ${((performance.now() - t) / 1000).toFixed(1)} s`);
     } catch (e) {
         status("Could not read the save: " + esc(e.message), "bad");
@@ -503,10 +559,10 @@ async function load(file, why) {
     }
 }
 
-document.querySelectorAll("button.tab").forEach(b => b.onclick = () => {
-    tab = b.dataset.tab; document.querySelectorAll("button.tab").forEach(x => x.classList.toggle("on", x === b)); render();
-});
+document.querySelectorAll("button.tab").forEach(b => b.onclick = () => goTab(b.dataset.tab));
 $("#good").onchange = $("#island").onchange = $("#route").onchange = $("#hide-small").onchange = render;
+for (const f of ["#f-region", "#f-island", "#f-good"]) $(f).onchange = render;
+$("#f-search").oninput = render;
 
 // ---------------- folder access (same as live-test.html) ----------------
 const DB = () => new Promise((res, rej) => {
@@ -519,7 +575,7 @@ async function loadHandle() {
     const db = await DB();
     return new Promise(res => { const r = db.transaction("h").objectStore("h").get("folder"); r.onsuccess = () => res(r.result); r.onerror = () => res(null); });
 }
-let folder = null, lastSeen = null, timer = null;
+let folder = null, lastSeen = null, timer = null, lastCheck = 0, savedAt = 0;
 async function isSave(f) {
     if (f.size < 800) return false;
     return new TextDecoder().decode(await f.slice(0, 18).arrayBuffer()) === "Resource File V2.2";
@@ -539,6 +595,7 @@ async function newestSave(dir, depth = 0, where = "") {
 }
 async function check(why) {
     if (!folder) return;
+    lastCheck = Date.now();
     const f = await newestSave(folder);
     if (!f) { status("No .a7s saves in that folder – pick the profile folder with the Autosave files.", "bad"); return; }
     if (lastSeen && f.name === lastSeen.name && f.lastModified === lastSeen.lastModified) return;
@@ -569,6 +626,195 @@ $("#pick-file").onchange = e => { const f = e.target.files[0]; if (f) load(f, "p
     if ((await h.queryPermission({ mode: "read" })) === "granted") await useFolder(h, "remembered");
     else { $("#reconnect").style.display = ""; status(`Folder <b>${esc(h.name)}</b> remembered. One click to allow it again.`); }
 })();
+
+// ================= new layout: overview, filters, to do, history, maps, drawer =================
+function goTab(t) { tab = t; document.querySelectorAll("button.tab").forEach(x => x.classList.toggle("on", x.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+const ICONS = new Map((window.params ? params.products : []).map(p => [p.guid, params.icons && params.icons[p.iconPath]]));
+const gicon = g => ICONS.get(g) ? `<img class="gi" src="${ICONS.get(g)}" alt="">` : `<span class="gi" style="display:inline-block"></span>`;
+const fmt1 = x => Math.abs(x) < 0.05 ? '<span class="dim">–</span>' : x.toFixed(1);
+const sgn1 = x => Math.abs(x) < 0.05 ? '<span class="dim">±0.0</span>' : `<span class="${x > 0 ? "pos" : "neg"}">${x > 0 ? "+" : ""}${x.toFixed(1)}</span>`;
+
+// ---- live indicator: next check countdown, stale warning when the newest save is old ----
+setInterval(() => {
+    const el = $("#live");
+    if (!folder) { el.className = ""; $("#t-live").textContent = "no folder chosen"; return; }
+    const next = Math.max(0, 60 - Math.round((Date.now() - lastCheck) / 1000));
+    const age = savedAt ? (Date.now() - savedAt) / 60000 : 0;
+    if (age > 10) { el.className = "stale"; $("#t-live").textContent = `newest save is ${Math.round(age)} min old (game not saving?) · next check in ${next} s`; }
+    else { el.className = "on"; $("#t-live").textContent = `watching folder · next check in ${next} s`; }
+}, 1000);
+
+// ---- settings ----
+for (const [id, cls] of [["explain", "explain"], ["light", "light"]]) {
+    try { $("#" + id).checked = localStorage.getItem("anno-" + id) === "1"; } catch (e) {}
+    document.body.classList.toggle(cls, $("#" + id).checked);
+    $("#" + id).onchange = () => { document.body.classList.toggle(cls, $("#" + id).checked); try { localStorage.setItem("anno-" + id, $("#" + id).checked ? "1" : "0"); } catch (e) {} };
+}
+
+// ---- global filters ----
+function fillFilters() {
+    const keep = { r: $("#f-region").value, i: $("#f-island").value, g: $("#f-good").value };
+    const regs = [...new Set(model.islands.filter(i => i.owned).map(i => i.region))].sort();
+    $("#f-region").innerHTML = `<option value="">All regions</option>` + regs.map(r => `<option value="${r}">${REG_LABEL[r] || r}</option>`).join("");
+    $("#f-island").innerHTML = `<option value="">All islands</option>` + model.islands.filter(i => i.owned && i.goods.length).sort((a, b) => a.name.localeCompare(b.name))
+        .map(i => `<option value="${i.aid}">${esc(i.name)}</option>`).join("");
+    const goods = new Set(); for (const i of model.islands) if (i.owned) for (const c of i.goods) if (!SKIP.has(c.good)) goods.add(c.good);
+    $("#f-good").innerHTML = `<option value="">All goods</option>` + [...goods].sort((a, b) => pname(a).localeCompare(pname(b))).map(g => `<option value="${g}">${esc(pname(g))}</option>`).join("");
+    $("#f-region").value = keep.r; $("#f-island").value = keep.i; $("#f-good").value = keep.g;
+}
+function islandsInFilter() {
+    const r = $("#f-region").value, i = $("#f-island").value;
+    return model.islands.filter(x => x.owned && (!r || x.region === r) && (!i || x.aid === +i));
+}
+
+// ---- history kept in this browser: one point per autosave ----
+function remember(m) {
+    let h = []; try { h = JSON.parse(localStorage.getItem("anno-history") || "[]"); } catch (e) {}
+    const t = m.window.t1;                                   // game time of the save's last statistics
+    const short = AnnoProduction.check(m, params).filter(x => x.status === "short").length;
+    if (!h.some(p => p.t === t)) h.push({ t, at: Date.now(), residents: Math.round(m.residents), short });
+    h.sort((a, b) => a.t - b.t); h = h.slice(-300);
+    try { localStorage.setItem("anno-history", JSON.stringify(h)); } catch (e) {}
+}
+function trendSvg() {
+    let h = []; try { h = JSON.parse(localStorage.getItem("anno-history") || "[]"); } catch (e) {}
+    if (h.length < 2) return `<p class="dim">The trend builds up as autosaves come in (one point each). ${h.length} so far.</p>`;
+    const W = 340, H = 120, t0 = h[0].t, t1 = h[h.length - 1].t;
+    const X = t => 30 + (t - t0) / Math.max(1, t1 - t0) * (W - 40);
+    const line = (key, col) => { const v = h.map(p => p[key]), lo = Math.min(...v), hi = Math.max(...v), Y = x => H - 18 - (x - lo) / Math.max(1, hi - lo) * (H - 36);
+        return `<polyline fill="none" stroke="${col}" stroke-width="2" points="${h.map(p => X(p.t) + "," + Y(p[key])).join(" ")}"/>` +
+               `<text x="${W - 4}" y="${Y(v[v.length - 1]) - 4}" text-anchor="end" font-size="11" fill="${col}">${v[v.length - 1].toLocaleString("en-GB")}</text>`; };
+    const hours = (t1 - t0) / 3600000;
+    return `<svg width="${W}" height="${H}">${line("residents", "var(--accent)")}${line("short", "var(--red)")}
+        <text x="30" y="${H - 2}" font-size="11" fill="var(--dim)">last ${hours.toFixed(1)} h of play · ${h.length} autosaves</text></svg>
+        <div><span style="color:var(--accent)">━ residents</span> &nbsp; <span style="color:var(--red)">━ goods short</span></div>`;
+}
+
+// ---- to do: one list of actions from every tab; ticks are kept, and reopen if a later save still shows the problem ----
+function todoItems() {
+    const out = [];
+    for (const x of prod.filter(x => x.status === "short")) {
+        const a = x.advice[0];
+        if (a && a.kind === "add") out.push({ id: "b:" + x.good, kind: "build", good: x.good, text: `${a.n} × ${a.factory.name}` + (a.place && a.place.places && a.place.places.length ? ` on ${a.place.places.map(p => p.island).join(", ")}` : ` on ${a.island}`) + ` (${pname(x.good)} short ${(-x.balance).toFixed(1)} t/min)` });
+    }
+    for (const r of shipPlan.filter(r => r.short && r.best)) out.push({ id: "s:" + r.route.id, kind: "ship", text: `${r.route.name}: ${r.best.n} × ${r.best.name} (carries ${r.current.capacity.toFixed(0)} of ${r.needT.toFixed(0)} t/min)` });
+    for (const v of (AnnoTobias.compare(model, params, prod).review || []).filter(v => ["end", "raise"].includes(v.verdict)))
+        out.push({ id: "t:" + v.good + ":" + v.verdict, kind: "tobias", good: v.good, text: v.verdict === "end" ? `End ${pname(v.good)} contract (own production covers it)` : `Raise ${pname(v.good)} to ~${v.perVisitNeeded} t per visit` });
+    for (const r of (plan.reserves || []).filter(r => !/mail/i.test(pname(r.good)) && r.now < r.suggest * 0.5))
+        out.push({ id: "m:" + r.aid + ":" + r.good, kind: "stock", good: r.good, text: `${r.island} ${pname(r.good)}: minimum stock ${r.now} → ${r.suggest}` });
+    return out;
+}
+function todoState() { try { return JSON.parse(localStorage.getItem("anno-todo") || "{}"); } catch (e) { return {}; } }
+function tickTodo(id, on) { const s = todoState(); if (on) s[id] = savedAt || Date.now(); else delete s[id]; try { localStorage.setItem("anno-todo", JSON.stringify(s)); } catch (e) {} render(); }
+function todoHtml(items, max) {
+    const st = todoState(), now = savedAt || Date.now();
+    // a tick older than 20 min of saves while the problem still shows = it came back
+    const row = it => { const t = st[it.id], back = t && now - t > 20 * 60000, done = t && !back;
+        return `<li class="${done ? "done" : ""}"><input type="checkbox" ${done ? "checked" : ""} onchange="tickTodo('${it.id}', this.checked)">` +
+               `<span class="t"><span class="tag ${it.kind}">${it.kind}</span>${it.good ? gicon(it.good) : ""}${esc(it.text)}${back ? ' <span class="bad">· still open</span>' : ""}</span></li>`; };
+    const open = items.filter(it => !st[it.id] || now - st[it.id] > 20 * 60000), done = items.filter(it => st[it.id] && now - st[it.id] <= 20 * 60000);
+    return `<ul class="todo">${open.slice(0, max).map(row).join("")}${done.map(row).join("")}</ul>` +
+           (open.length > max ? `<p class="dim">${open.length - max} more…</p>` : "");
+}
+
+// ---- overview ----
+function goodsRows() {
+    const isl = islandsInFilter(), fg = $("#f-good").value, q = ($("#f-search").value || "").toLowerCase();
+    const by = new Map();
+    for (const i of isl) for (const c of i.goods) {
+        if (SKIP.has(c.good) || (fg && c.good !== +fg)) continue;
+        if (q && !pname(c.good).toLowerCase().includes(q) && !i.name.toLowerCase().includes(q)) continue;
+        const e = by.get(c.good) || { good: c.good, made: 0, used: 0, routes: 0, tobias: 0, change: 0, stock: 0, unlogged: 0, islands: 0 };
+        e.made += c.produced; e.used += c.consumed; e.routes += c.routeIn - c.routeOut; e.tobias += c.tobiasIn - c.tobiasOut;
+        e.change += c.change; e.stock += c.stock; e.unlogged += c.unlogged || 0; e.islands++;
+        by.set(c.good, e);
+    }
+    const rows = [...by.values()].filter(e => e.made + e.used + Math.abs(e.routes) + Math.abs(e.tobias) > 0.1);
+    for (const e of rows) e.runsOut = e.change < -0.05 ? e.stock / -e.change : Infinity;
+    rows.sort((a, b) => a.runsOut - b.runsOut || a.change - b.change);
+    return rows;
+}
+function renderOverview() {
+    const short = prod.filter(x => x.status === "short");
+    const shipsShort = shipPlan.filter(r => r.short);
+    const saving = shipPlan.reduce((t, r) => t + Math.max(0, r.saving), 0);
+    const kpi = (ic, lbl, val, sub, t, alert) => `<div class="kpi ${alert ? "alert" : ""}" onclick="goTab('${t}')"><div class="ic">${ic}</div><div><div class="lbl">${lbl}</div><div class="val">${val}</div><div class="sub">${sub}</div></div></div>`;
+    let h = `<div class="kpis">` +
+        kpi("👥", "Residents", Math.round(model.residents).toLocaleString("en-GB"), `growing ${(model.growth * 100).toFixed(1)} % per hour`, "island") +
+        kpi("⚠️", "Goods short (1 h ahead)", short.length, "production advice", "prod", short.length > 0) +
+        kpi("🚢", "Routes that can't keep up", shipsShort.length, "ship advice", "ships", shipsShort.length > 0) +
+        kpi("💰", "Upkeep you could save", saving.toLocaleString("en-GB"), "by changing ships", "ships") + `</div>`;
+    const rows = goodsRows();
+    const items = todoItems();
+    h += `<div class="grid2"><div class="panel"><h2>📦 Goods balance</h2>
+        <p class="note">Selected islands, t/min over the statistics window. Runs out = stock ÷ how fast it is falling. Click a row for details.</p>
+        <table><tr><th>Good</th><th>Made</th><th>Used</th><th>Routes</th><th>Tobias</th><th>Change</th><th>Stock (t)</th><th>Runs out in</th><th>Not in logs</th></tr>` +
+        rows.slice(0, 60).map(e => {
+            const ro = e.runsOut === Infinity ? '<span class="dim">–</span>' : e.runsOut < 30 ? `<span class="bad">${Math.round(e.runsOut)} min</span>` :
+                       e.runsOut < 120 ? `<span style="color:var(--amber)">${Math.round(e.runsOut)} min</span>` : `${(e.runsOut / 60).toFixed(1)} h`;
+            const nl = Math.abs(e.unlogged) > Math.max(0.5, 0.1 * (e.made + e.used)) ? `<span style="color:var(--amber)">⚠ ${e.unlogged > 0 ? "+" : ""}${e.unlogged.toFixed(1)}</span>` : '<span class="dim">–</span>';
+            return `<tr class="click ${e.runsOut < 30 ? "warn" : ""}" onclick="openGood(${e.good})"><td>${gicon(e.good)}${esc(pname(e.good))}</td><td>${fmt1(e.made)}</td><td>${fmt1(e.used)}</td>` +
+                   `<td>${sgn1(e.routes)}</td><td>${sgn1(e.tobias)}</td><td>${sgn1(e.change)}</td><td>${Math.round(e.stock).toLocaleString("en-GB")}</td><td>${ro}</td><td>${nl}</td></tr>`;
+        }).join("") + `</table>${rows.length > 60 ? `<p class="dim">${rows.length - 60} more goods; narrow with the filters above.</p>` : ""}</div>
+        <div><div class="panel todo"><h2>✅ To do (${items.length})</h2><p class="note">Every action from the other tabs in one list. Tick what you've done;
+        it disappears when a later autosave shows it fixed, and comes back as "still open" if not.</p>${todoHtml(items, 14)}</div>
+        <div class="panel"><h2>📈 Trend</h2>${trendSvg()}</div>
+        <div class="panel"><h2>🗺 Short per region</h2>${regionBars()}</div></div></div>`;
+    $("#table").innerHTML = h; $("#ships").innerHTML = "";
+}
+function regionBars() {
+    // islands' goods that will run out within 2 h, counted per region
+    const per = new Map();
+    for (const i of model.islands.filter(x => x.owned)) for (const c of i.goods) if (!SKIP.has(c.good) && c.change < -0.05 && c.stock / -c.change < 120) per.set(i.region, (per.get(i.region) || 0) + 1);
+    const mx = Math.max(1, ...per.values());
+    return [...per].sort((a, b) => b[1] - a[1]).map(([r, n]) => `<div style="display:flex;gap:8px;align-items:center;margin:4px 0"><span style="width:110px">${REG_LABEL[r] || r}</span>` +
+        `<span style="height:12px;width:${Math.round(180 * n / mx)}px;background:var(--red);border-radius:3px"></span><span>${n}</span></div>`).join("") || '<span class="ok">nothing running out within 2 h</span>' +
+        `<p class="note">Island goods whose stock runs out within 2 hours at the current rate.</p>`;
+}
+
+// ---- detail drawer for one good ----
+function closeDrawer() { const d = $("#drawer"); if (d) d.classList.remove("open"); }
+function openGood(g) {
+    const isl = new Map(model.islands.map(i => [i.aid, i]));
+    const cells = model.islands.filter(i => i.owned).map(i => ({ i, c: i.goods.find(x => x.good === g) })).filter(x => x.c && (x.c.produced + x.c.consumed + x.c.stock + x.c.routeIn + x.c.routeOut > 0.1));
+    const p = prod.find(x => x.good === g), t = AnnoTobias.compare(model, params, prod).find(x => x.good === g);
+    const rname = new Map(model.routes.map(r => [r.id, r.name]));
+    let h = `<h2>${gicon(g)}${esc(pname(g))}</h2>`;
+    if (p) h += `<p>Empire: made ${p.made.toFixed(1)}, used in 1 h ${p.used.toFixed(1)}, Tobias ${sgn1(p.tobiasIn - p.tobiasOut)} → <b>${sgn1(p.balance)}</b> t/min</p>`;
+    if (p && p.advice[0] && p.advice[0].kind === "add") h += `<p><span class="tag build">build</span>${p.advice[0].n} × ${esc(p.advice[0].factory.name)}</p>`;
+    if (t && t.trade) h += `<p><span class="tag tobias">tobias</span>send ${t.trade.sendRate.toFixed(1)} t/min ${esc(pname(t.trade.send))} from ${esc(t.trade.from.name)} (${Math.ceil(t.trade.perVisit)} → ${Math.round(t.trade.getPerVisit)} t per visit)</p>`;
+    h += `<h3>Islands</h3><table><tr><th>Island</th><th>Made</th><th>Used</th><th>Change</th><th>Stock</th></tr>` +
+         cells.map(({ i, c }) => `<tr><td>${esc(i.name)}</td><td>${fmt1(c.produced)}</td><td>${fmt1(c.consumed)}</td><td>${sgn1(c.change)}</td><td>${Math.round(c.stock)}</td></tr>`).join("") + "</table>";
+    const fl = model.flows.filter(f => f.good === g);
+    if (fl.length) h += `<h3>Routes</h3><ul class="ship">` + fl.map(f => `<li><b>${esc(rname.get(f.route) || "route " + f.route)}</b>: ` +
+        Object.entries(f.from).map(([a, x]) => `${esc(isl.get(+a) ? isl.get(+a).name : a)} ${x.toFixed(1)}`).join(", ") + " → " +
+        Object.entries(f.to).map(([a, x]) => `${esc(isl.get(+a) ? isl.get(+a).name : a)} ${x.toFixed(1)}`).join(", ") + "</li>").join("") + "</ul>";
+    const cs = (model.contracts || []).filter(c => c.get === g || c.out === g);
+    if (cs.length) h += `<h3>Tobias contracts</h3><ul class="ship">` + cs.map(c => `<li>${esc(isl.get(c.aid) ? isl.get(c.aid).name : c.aid)}: ${c.outAmount} ${esc(pname(c.out))} → ${c.getAmount} ${esc(pname(c.get))}</li>`).join("") + "</ul>";
+    $("#drawer-body").innerHTML = h; $("#drawer").classList.add("open");
+}
+
+// ---- maps: every region north-up, your islands and the routes between them ----
+function renderMaps() {
+    const r = $("#f-region").value;
+    const links = new Map();
+    for (const f of model.flows) for (const [a, x] of Object.entries(f.from)) for (const [b, y] of Object.entries(f.to)) {
+        const A = model.islands.find(i => i.aid === +a), B = model.islands.find(i => i.aid === +b);
+        if (!A || !B || !A.pos || !B.pos) continue;
+        const k = a + ">" + b, e = links.get(k) || { from: A, to: B, flow: 0, goods: new Set() };
+        e.flow += Math.min(x, y); e.goods.add(f.good); links.set(k, e);
+    }
+    const L = [...links.values()];
+    const regions = [...new Set(model.islands.filter(i => i.owned).map(i => i.region))].filter(x => !r || x === r);
+    const makersEmpty = new Set(), users = new Set(model.islands.filter(i => i.owned && i.residents > 0).map(i => i.aid));
+    let h = `<p class="note">North is up. Lines are the goods your routes carried over the statistics window (width = t/min); hover a line or island for details.
+        Blue islands have residents; grey circles are islands you don't own.</p>`;
+    h += regions.map(rg => `<div class="panel" style="display:inline-block;vertical-align:top;margin-right:12px"><h2>${REG_LABEL[rg] || rg}</h2>${regionMap(rg, L, [], users, makersEmpty)}</div>`).join("");
+    const cross = L.filter(l => l.from.region !== l.to.region).sort((a, b) => b.flow - a.flow);
+    if (cross.length) h += `<div class="panel"><h2>Between regions</h2>` + cross.map(l => `${esc(l.from.name)} → ${esc(l.to.name)}: ${l.flow.toFixed(1)} t/min (${l.goods.size} goods)`).join("<br>") + "</div>";
+    $("#table").innerHTML = h; $("#ships").innerHTML = "";
+}
+
 window.__net = { get model() { return model; }, load };
 </script>
 </body>
