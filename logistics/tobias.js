@@ -3,9 +3,10 @@
 // Exchange rate (worked out from your own contracts): tonnes you get per tonne you send =
 //   exchangeWeight(sent) / exchangeWeight(got)   (calculator data)
 //   × exportFactor(sent) / importFactor(got)
-// Export factors (1.0-2.0) are the Docklands export pyramid bonus; import factors come from what each
-// existing contract implies. Quartz Sand on this save has the top factor 2.0. Goods never traded get
-// 1.0 for export and 1.2 for import (an estimate, marked as such).
+// Export factors (1.0-2.0, the Docklands export bonus) and import factors (1.0-1.6) are solved together
+// as the smallest values that fit every existing contract. Quartz Sand on this save has the top export
+// factor 2.0. Goods never traded get 1.0 for export and 1.2 for import (an estimate, marked as such).
+// Checked in-game 20/12/2026: Pocket Watches -> Iron offered 1 : 29.8, predicted 29.8.
 //
 // For each short good the page compares
 //   build:  buildings for the good and its input chain (recipe, 100 % productivity)
@@ -17,10 +18,20 @@
     function rates(model, params) {
         const EW = new Map(params.products.map(p => [p.guid, p.exchangeWeight]));
         const m = (c) => { const a = EW.get(c.out), b = EW.get(c.get); return a && b ? c.ratio / (a / b) : null; };
-        const ef = new Map(), imp = new Map();
-        for (const c of model.contracts || []) { const x = m(c); if (x) ef.set(c.out, Math.max(ef.get(c.out) || 0, x)); }
-        for (const c of model.contracts || []) { const x = m(c); if (x) { const v = (ef.get(c.out) || 1) / x; (imp.get(c.get) || imp.set(c.get, []).get(c.get)).push(v); } }
-        const impF = new Map([...imp].map(([g, v]) => [g, v.reduce((s, x) => s + x, 0) / v.length]));
+        // each contract gives m = exportFactor(sent) / importFactor(got); both factors are at least 1.
+        // Solve for the smallest factors that fit every contract (alternate until nothing changes).
+        const obs = (model.contracts || []).map(c => ({ c, x: m(c) })).filter(o => o.x);
+        const ef = new Map(), impF = new Map();
+        for (let it = 0; it < 20; it++) {
+            let changed = false;
+            for (const { c, x } of obs) {
+                const e = Math.max(ef.get(c.out) || 1, x * (impF.get(c.get) || 1));
+                if (e > (ef.get(c.out) || 1) + 1e-6) { ef.set(c.out, e); changed = true; } else if (!ef.has(c.out)) ef.set(c.out, e);
+                const i = Math.max(impF.get(c.get) || 1, (ef.get(c.out) || 1) / x);
+                if (i > (impF.get(c.get) || 1) + 1e-6) { impF.set(c.get, i); changed = true; } else if (!impF.has(c.get)) impF.set(c.get, i);
+            }
+            if (!changed) break;
+        }
         const ratio = (send, get) => {
             const a = EW.get(send), b = EW.get(get);
             if (!a || !b) return null;
