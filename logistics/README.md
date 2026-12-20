@@ -37,6 +37,15 @@ gain on every island (productivity, extra goods, input swaps, workforce, needs i
 every route (speed, loading, slowdown when loaded), from the save's buildings and measured figures.
 Which items you own comes from the save: SocketContainer/SocketItems on buildings and ships, and each island's AreaItemManager storage.
 
+## Population (index.html → Planning → Population)
+
+`population.js`: residents per tier from each island's houses (save: Residence7/ResidentCount), workforce
+needed by every staffed building (calculator data × count from the save), islands linked by workforce
+transfer balanced together (save: WorkforceTransferManager/linkedAreas). "What if" sliders add or
+upgrade houses (residents per house measured on your islands), list the goods (needs × t/min per
+resident) and the buildings to add at each good's main site. "Use as planning target" adds those goods
+to the island's use, and every tab plans for it (stored in the browser as `anno-target`).
+
 ## Planned
 
 - Ships tab: fleet, routes, round trips, capacity against the flow each route has to carry.

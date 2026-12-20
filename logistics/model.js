@@ -120,7 +120,9 @@
         const maps = new Map();                         // sguid -> { islands (templates), centres (area id -> x,z) }
         const buildings = new Map();                    // aid -> Map(guid -> { n, prodSum, prodN })
         const piers = new Map();                        // aid -> number of loading piers
-        const sockets = [], stored = [];                // items socketed in buildings, items kept in island storage
+        const sockets = [], stored = [];
+        const houses = new Map(), staffed = new Map();
+        const wfLinks = [];                             // islands linked by workforce transfer, per region  // aid -> Map(residence guid -> {houses, residents}); aid -> Map(building guid -> n) for every building with upkeep                // items socketed in buildings, items kept in island storage
         const r = await A.readSave(file, (sguid, sroot) => {
             // island templates on this region's map (every island, owned or not): corner position + size class
             const mt = first(sroot, "GameSessionManager", "MapTemplate");
@@ -144,6 +146,12 @@
                             thirdParty: cls === "3rdparty" || /3rdparty/.test(fname) });
             }
             maps.set(sguid, { islands: tmpl, centres: new Map() });
+            for (const pd of all(first(sroot, "GameSessionManager", "WorkforceTransferManager", "ParticipantData"), "t1")) {
+                const own = first(pd, "owner", "value", "id"), la = first(pd, "linkedAreas");
+                if (!la || !own || u16(own.v) !== 0) continue;
+                const areas = all(la, "a32768").map(x => u16(x.v));
+                if (areas.length > 1) wfLinks.push({ sguid, areas });
+            }
             for (const am of (first(sroot, "GameSessionManager", "AreaManagers") || { c: [] }).c) {
                 const am_id = +(/AreaManager_(\d+)/.exec(am.n) || [])[1];
                 let sx = 0, sz = 0, sn = 0;
@@ -166,6 +174,16 @@
                             const cp = first(o, "Factory7", "CurrentProductivity");
                             if (cp) { b.prodSum += f32(cp.v); b.prodN++; }
                             m.set(g, b);
+                        }
+                    }
+                    if (am_id && !first(o, "Walking")) {
+                        const rs = first(o, "Residence7");
+                        if (rs || first(o, "Maintenance")) {
+                            const g = i32(first(o, "guid") && first(o, "guid").v);
+                            if (rs) {
+                                const m = houses.get(am_id) || houses.set(am_id, new Map()).get(am_id), h = m.get(g) || { houses: 0, residents: 0 };
+                                h.houses++; h.residents += i32(first(rs, "ResidentCount") && first(rs, "ResidentCount").v); m.set(g, h);
+                            } else { const m = staffed.get(am_id) || staffed.set(am_id, new Map()).get(am_id); m.set(g, (m.get(g) || 0) + 1); }
                         }
                     }
                     const ptv = first(o, "PropertyTradeRouteVehicle");
@@ -249,6 +267,11 @@
         }
         for (const i of model.islands) i.piers = piers.get(i.aid) || 0;
         const mine = new Set(model.islands.filter(i => i.owned).map(i => i.aid));
+        for (const i of model.islands) {
+            i.houses = [...(houses.get(i.aid) || [])].map(([guid, h]) => ({ guid, n: h.houses, residents: h.residents }));
+            i.staffed = [...(staffed.get(i.aid) || [])].map(([guid, n]) => ({ guid, n }));
+        }
+        model.workforceLinks = wfLinks;
         model.items = { sockets: sockets.filter(x => mine.has(x.aid)), stored: stored.filter(x => mine.has(x.aid)) };
         for (const i of model.islands) {
             const m = buildings.get(i.aid);

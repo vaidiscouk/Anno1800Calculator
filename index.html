@@ -151,6 +151,7 @@
         <div class="grp">World</div>
         <button class="tab" data-tab="maps" title="Maps"><i>🗺</i><span>Maps</span></button>
         <div class="grp">Planning</div>
+        <button class="tab" data-tab="pop" title="Population"><i>👥</i><span>Population</span></button>
         <button class="tab" data-tab="compare" title="Save comparison"><i>⇄</i><span>Save comparison</span></button>
         <hr>
         <a class="navlink" href="./calculator.html" title="Calculator"><i>🧮</i><span>Calculator</span></a>
@@ -234,7 +235,7 @@
 <script src="./logistics/vendor/fflate.min.js"></script>
 <script src="./js/params.js"></script>
 <script src="./logistics/annosave.js?v=b5"></script>
-<script src="./logistics/model.js?v=b7"></script>
+<script src="./logistics/model.js?v=b8"></script>
 <script src="./logistics/planner.js?v=b5"></script>
 <script src="./logistics/production.js?v=b5"></script>
 <script src="./logistics/ships.js?v=b5"></script>
@@ -243,6 +244,7 @@
 <script src="./logistics/tobias.js?v=b5"></script>
 <script src="./logistics/compare.js?v=b7"></script>
 <script src="./logistics/modifiers.js?v=b7"></script>
+<script src="./logistics/population.js?v=b8"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -282,11 +284,12 @@ function table(rows, firstHead, totals) {
 }
 
 const TITLES = { overview: "Empire overview", good: "By good", island: "By island", matrix: "Supply matrix", plan: "Load plan", prod: "Production",
-                 ships: "Ships", hubs: "Hubs", maps: "Maps", tobias: "Captain Tobias", compare: "Save comparison", mods: "Modifiers" };
+                 ships: "Ships", hubs: "Hubs", maps: "Maps", tobias: "Captain Tobias", compare: "Save comparison", mods: "Modifiers", pop: "Population" };
 function render() {
     if (!model) return;
     closeDrawer();
     $("#title").textContent = TITLES[tab] || "";
+    { const t = popTarget(); if (t && !demo) status(`🎯 Planning for a target population: ${esc(t.label)} · <a href="#" onclick="popSetTarget(null);return false">clear</a>`); }
     const hide = $("#hide-small").checked;
     const show = (sel, on) => $(sel).style.display = on ? "" : "none";
     show("#good", tab === "good" || tab === "hubs"); show("#island", tab === "island"); show("#route", tab === "plan");
@@ -309,6 +312,7 @@ function render() {
     if (tab === "tobias") return renderTobias();
     if (tab === "compare") return renderCompare();
     if (tab === "mods") return renderMods();
+    if (tab === "pop") return renderPop();
     if (tab === "good") return renderGoods();
     if (false) {
         const g = +$("#good").value;
@@ -689,6 +693,7 @@ function useModel(m, name, time, why, t) {
         status(demo ? `<span id="demo-flag">▶ You are looking at a <b>demo save</b> (a real late-game empire, 5 regions). Choose your save folder or pick a save to see your own.</span>` : "");
         if (!demo) remember(m);
         snapNow(m, name, time).catch(e => log("ERROR " + e.message));
+        if (popTarget()) { applyTarget(m); plan = AnnoPlanner.plan(m); prod = AnnoProduction.check(m, params); shipPlan = AnnoShipChoice.choose(m, plan); }
         fillPickers(); fillFilters(); render();
         $("#welcome").style.display = "none";
         $("#view").style.display = "";
@@ -1476,6 +1481,193 @@ function modTodo(guid) {
     l.push({ id: "i:" + guid, kind: "item", text: modTodoText[guid] || "" });
     try { localStorage.setItem("anno-todo-extra", JSON.stringify(l)); } catch (e) {}
     status(`Added to the to-do list on Overview: ${esc(modTodoText[guid] || "")}`, "ok");
+}
+
+// ---------------- population: workforce per tier and island, "what if" plans ----------------
+let popRegion = null, popSel = null, popWhat = { aid: null, add: {}, up: {} }, popCell = null;
+const TIER_ICON = t => { const p = params.populationLevels.find(x => x.guid === +t); return p && params.icons[p.iconPath]; };
+const tierName = t => { const p = params.populationLevels.find(x => x.guid === +t); return p ? (p.locaText.english || p.name) : "#" + t; };
+const tierImg = (t, px = 22) => TIER_ICON(t) ? `<img src="${TIER_ICON(t)}" alt="" title="${esc(tierName(t))}" style="width:${px}px;height:${px}px;vertical-align:middle">` : "";
+const TIER_ORDER = [15000000, 15000001, 15000002, 15000003, 15000004, 118745, 15000005, 15000006, 5403, 112642, 112643, 114329, 114330];
+function popTarget() { try { return JSON.parse(localStorage.getItem("anno-target") || "null"); } catch (e) { return null; } }
+function renderPop() {
+    $("#ships").innerHTML = "";
+    if (!model.islands.some(i => i.houses)) { $("#table").innerHTML = `<div class="panel"><h2>Needs a save read by this version</h2><p>The demo was made before the planner read houses and workforce. Choose your save folder or pick a save to see this tab.</p></div>`; return; }
+    const A = AnnoPopulation.analyse(model, params);
+    const regs = [...new Set(A.islands.map(x => x.region))].sort((a, b) => (REG_ORDER[a] ?? 9) - (REG_ORDER[b] ?? 9));
+    if (!popRegion || !regs.includes(popRegion)) popRegion = regs[0];
+    const isl = A.islands.filter(x => x.region === popRegion).sort((a, b) => b.residents - a.residents || a.island.name.localeCompare(b.island.name));
+    const tiers = TIER_ORDER.filter(t => isl.some(x => x.avail[t] || x.needed[t]));
+    // balance units: transfer pools count as one; other islands on their own
+    const units = [];
+    for (const p of A.pools.filter(p => p.region === popRegion)) units.push({ name: "Workforce-transfer group", members: p.members, avail: p.avail, needed: p.needed });
+    for (const x of isl.filter(x => x.pool == null)) units.push({ name: x.island.name, members: [x], avail: x.avail, needed: x.needed });
+    const bal = (u, t) => (u.avail[t] || 0) - (u.needed[t] || 0);
+    const sumT = t => units.reduce((s, u) => s + Math.max(0, bal(u, t)), 0), missT = t => units.reduce((s, u) => s + Math.max(0, -bal(u, t)), 0);
+    const idle = tiers.reduce((s, t) => s + sumT(t), 0), miss = tiers.reduce((s, t) => s + missT(t), 0);
+    const topIdle = tiers.slice().sort((a, b) => sumT(b) - sumT(a))[0], topMiss = tiers.slice().sort((a, b) => missT(b) - missT(a))[0];
+    const slowed = A.slowed.filter(s => s.island.region === popRegion);
+    const res = isl.reduce((s, x) => s + x.residents, 0), gr = isl.reduce((s, x) => s + (x.island.growth || 0) * x.residents, 0) / Math.max(1, res);
+    const tgt = popTarget();
+    let h = `<div class="chips">${regs.map(r => `<button class="chip ${r === popRegion ? "on" : ""}" onclick="popRegion='${r}';popCell=null;render()">${REG_LABEL[r] || r}</button>`).join("")}</div>`;
+    if (tgt) h += `<p id="demo-flag">🎯 Planning target in use: ${esc(tgt.label)}. By good, Production, Load plan and Ships plan for it. <a href="#" onclick="popSetTarget(null);return false">Clear target</a></p>`;
+    const kpi = (lbl, val, sub, cls, ic) => `<div class="kpi" style="cursor:default"><div><div class="lbl">${lbl}</div><div class="val ${cls || ""}" style="display:flex;gap:8px;align-items:center">${ic || ""}${val}</div><div class="sub">${sub}</div></div></div>`;
+    h += `<div class="kpis">` + kpi(`Residents, ${REG_LABEL[popRegion] || popRegion}`, Math.round(res).toLocaleString("en-GB"), `growing ${(gr * 100).toFixed(1)} % per hour`) +
+        kpi("Idle workforce", idle.toLocaleString("en-GB"), idle ? `mostly ${esc(tierName(topIdle))}` : "none", "", idle ? tierImg(topIdle, 28) : "") +
+        kpi("Missing workforce", miss.toLocaleString("en-GB"), miss ? `mostly ${esc(tierName(topMiss))}` : "none", miss ? "neg" : "", miss ? tierImg(topMiss, 28) : "") +
+        kpi("Slowed where workers are short", slowed.reduce((s, x) => s + x.n, 0), slowed.slice(0, 2).map(s => `${s.n} ${esc(s.name)}`).join(", ") || "none", slowed.length ? "neg" : "") + `</div>`;
+    // tier table
+    const mx = Math.max(1, ...tiers.map(t => Math.max(sumT(t), missT(t))));
+    h += `<div class="grid2" style="grid-template-columns:minmax(0,1.6fr) minmax(360px,1fr)"><div>
+        <div class="panel"><h2>Workforce by tier</h2><table style="width:100%"><tr><th>Tier</th><th>Available</th><th>Needed</th><th style="width:34%;text-align:center">Missing ◀ ▶ Idle</th><th>Balance</th></tr>` +
+        tiers.map(t => {
+            const av = isl.reduce((s, x) => s + (x.avail[t] || 0), 0), nd = isl.reduce((s, x) => s + (x.needed[t] || 0), 0), id = sumT(t), ms = missT(t);
+            return `<tr class="${ms > 0 ? "warn" : ""}"><td>${tierImg(t)} ${esc(tierName(t))}</td><td>${av.toLocaleString("en-GB")}</td><td>${nd.toLocaleString("en-GB")}</td>
+                <td><div style="display:flex;height:12px"><div style="flex:1;display:flex;justify-content:flex-end"><div style="width:${Math.round(100 * ms / mx)}%;background:var(--red);border-radius:3px 0 0 3px"></div></div><div style="width:2px;background:var(--dim)"></div><div style="flex:1"><div style="width:${Math.round(100 * id / mx)}%;height:12px;background:var(--amber);border-radius:0 3px 3px 0"></div></div></div></td>
+                <td>${ms ? `<span class="neg"><b>−${ms.toLocaleString("en-GB")}</b> missing</span>` : ""}${ms && id ? "<br>" : ""}${id ? `<span style="color:var(--amber)">+${id.toLocaleString("en-GB")} idle</span>` : ""}${!ms && !id ? '<span class="dim">0</span>' : ""}</td></tr>`;
+        }).join("") + `</table><p class="note">Available = residents of that tier (one resident is one unit of workforce). Needed = every staffed building × its workforce
+        (factories, farms, mines and power plants; public buildings are not counted). Islands linked by workforce transfer share their workforce, so they are balanced together.
+        Idle and missing are summed per island or transfer group, so a surplus on one island doesn't hide a shortage on another.</p></div>`;
+    // island grid
+    const cell = (x, t) => {
+        const b = (x.avail[t] || 0) - (x.needed[t] || 0), sel = popCell && popCell.aid === x.aid && popCell.t === t;
+        const st = !(x.avail[t] || x.needed[t]) ? "background:var(--panel2);color:var(--dim)" : b > 0 ? `background:rgba(224,166,60,${(0.12 + 0.5 * Math.min(1, b / 3000)).toFixed(2)})` : b < 0 ? `background:rgba(229,103,92,${(0.15 + 0.5 * Math.min(1, -b / 3000)).toFixed(2)})` : "background:rgba(59,179,154,.2)";
+        return `<td class="c${sel ? " sel" : ""}" style="${st}" onclick="popCell={aid:${x.aid},t:${t}};render()">${!(x.avail[t] || x.needed[t]) ? "–" : (b > 0 ? "+" : b < 0 ? "−" : "") + Math.abs(b).toLocaleString("en-GB")}</td>`;
+    };
+    let lastPool = undefined;
+    h += `<div class="panel"><h2>By island</h2><p class="dim" style="margin-top:0;font-size:12px">Available minus needed on each island: amber idle, red missing. Click a cell to see which buildings need them.</p>
+        <div style="overflow-x:auto"><table class="mx"><tr><th>Island</th>${tiers.map(t => `<th>${tierImg(t)}</th>`).join("")}<th>Residents</th></tr>` +
+        isl.slice().sort((a, b) => (a.pool ?? 99) - (b.pool ?? 99) || b.residents - a.residents).map(x => {
+            let pre = "";
+            if (x.pool !== lastPool) { lastPool = x.pool; pre = `<tr class="tier"><td colspan="${tiers.length + 2}">${x.pool != null ? "Workforce-transfer group" : "Not linked"}</td></tr>`;
+                if (x.pool != null) { const p = A.pools[x.pool]; pre += `<tr><td><b>Group total</b></td>${tiers.map(t => cell({ aid: -1 - x.pool, avail: p.avail, needed: p.needed }, t)).join("")}<td></td></tr>`; } }
+            return pre + `<tr><td>${esc(x.island.name)}</td>${tiers.map(t => cell(x, t)).join("")}<td>${x.residents ? Math.round(x.residents).toLocaleString("en-GB") : '<span class="dim">factories only</span>'}</td></tr>`;
+        }).join("") + `</table></div>${popCellPanel(A)}</div>`;
+    // suggestions
+    const sug = [];
+    for (const u of units) for (const t of tiers) {
+        const b = bal(u, t);
+        const per = perHouse(u.members, t);
+        if (b < -per) sug.push({ t, score: -b, title: `Build about ${Math.ceil(-b / per)} ${tierName(t)} houses ${u.members.length > 1 ? "in the transfer group" : "on " + u.name}`,
+            sub: `Covers ${(-b).toLocaleString("en-GB")} missing ${tierName(t)} (about ${Math.round(per)} per house here)` + (slowed.some(s => s.tier === t && u.members.some(m => m.aid === s.island.aid)) ? `, so ${slowed.filter(s => s.tier === t && u.members.some(m => m.aid === s.island.aid)).slice(0, 2).map(s => s.n + " " + s.name).join(" and ")} can run at full speed.` : ".") });
+        const nx = AnnoPopulation.NEXT[t];
+        if (b > per * 5 && nx)
+            sug.push({ t: nx, score: b * 0.8, title: `Upgrade about ${Math.floor(b / per)} ${tierName(t)} houses to ${tierName(nx)} ${u.members.length > 1 ? "in the transfer group" : "on " + u.name}`,
+                sub: `Uses the ${b.toLocaleString("en-GB")} idle ${tierName(t)}` + (bal(u, nx) < 0 ? ` and covers ${tierName(nx)} that are missing.` : ", with more income per house. Try it on the right to see the goods it needs.") });
+    }
+    sug.sort((a, b) => b.score - a.score);
+    h += `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px">` + sug.slice(0, 4).map(s => `<div class="gp-card">${tierImg(s.t, 40)}<div><b>${esc(s.title)}</b><div class="sub">${esc(s.sub)}</div></div></div>`).join("") + `</div>`;
+    h += `</div><div class="panel" style="position:sticky;top:calc(var(--fh,0px) + 10px)">${popWhatIf(A, isl, tiers)}</div></div>`;
+    $("#table").innerHTML = h;
+    for (const el of document.querySelectorAll("[data-pw]")) el.oninput = e => { const [k, t] = e.target.dataset.pw.split(":"); popWhat[k][t] = +e.target.value; render(); };
+    const s = $("#pw-isl"); if (s) s.onchange = e => { popWhat = { aid: +e.target.value, add: {}, up: {} }; render(); };
+}
+// residents per house of a tier, measured on these islands (bonuses included), else the game's full house
+function perHouse(members, t) {
+    let r = 0, n = 0;
+    const tierOf = new Map(params.residenceBuildings.map(x => [x.guid, x.populationLevel]));
+    for (const m of members) for (const h of m.island.houses || []) if (tierOf.get(h.guid) === +t) { r += h.residents; n += h.n; }
+    if (n) return Math.max(1, r / n);
+    const lv = params.populationLevels.find(p => p.guid === +t); return (lv && lv.fullHouse) || 10;
+}
+function popCellPanel(A) {
+    if (!popCell) return "";
+    const x = popCell.aid < 0 ? null : A.islands.find(y => y.aid === popCell.aid);
+    const list = x ? (x.users[popCell.t] || []) : A.pools[-1 - popCell.aid].members.flatMap(m => (m.users[popCell.t] || []).map(u => ({ ...u, name: u.name + " · " + m.island.name })));
+    list.sort((a, b) => b.total - a.total);
+    return `<h3>${tierImg(popCell.t)} ${esc(tierName(popCell.t))} needed ${x ? "on " + esc(x.island.name) : "in the group"}</h3>` +
+        (list.length ? `<table><tr><th>Building</th><th>Count</th><th>Each</th><th>Total</th></tr>` + list.slice(0, 12).map(u => `<tr><td>${esc(u.name)}</td><td>${u.n}</td><td>${u.each}</td><td>${u.total.toLocaleString("en-GB")}</td></tr>`).join("") + `</table>` : `<p class="dim">No building there needs them.</p>`);
+}
+function popWhatIf(A, isl, tiers) {
+    const homes = isl.filter(x => (x.island.houses || []).length);
+    if (!homes.length) return `<h2>What if…</h2><p class="dim">No houses in this region.</p>`;
+    if (!homes.some(x => x.aid === popWhat.aid)) popWhat = { aid: homes[0].aid, add: {}, up: {} };
+    const x = homes.find(y => y.aid === popWhat.aid), unit = x.pool != null ? A.pools[x.pool].members : [x];
+    const have = {}; const tierOf = new Map(params.residenceBuildings.map(r => [r.guid, r.populationLevel]));
+    for (const hh of x.island.houses) { const t = tierOf.get(hh.guid); have[t] = (have[t] || 0) + hh.n; }
+    const ts = tiers.filter(t => have[t] || tiers.includes(t));
+    const delta = {};
+    for (const t of ts) {
+        const add = popWhat.add[t] || 0, up = Math.min(popWhat.up[t] || 0, have[t] || 0), nx = AnnoPopulation.NEXT[t];
+        delta[t] = (delta[t] || 0) + add * perHouse(unit, t) - up * perHouse(unit, t);
+        if (nx && up) delta[nx] = (delta[nx] || 0) + up * perHouse(unit, nx);
+    }
+    let h = `<h2>What if…</h2><p class="dim" style="margin-top:0;font-size:12px">Try a population plan for one island. Houses hold what yours hold now (bonuses included).</p>
+        <label>Island <select id="pw-isl" style="width:100%">${homes.map(y => `<option value="${y.aid}" ${y.aid === x.aid ? "selected" : ""}>${esc(y.island.name)}${y.pool != null ? " (transfer group)" : ""}</option>`).join("")}</select></label>`;
+    for (const t of ts) {
+        const nx = AnnoPopulation.NEXT[t];
+        if (nx && have[t]) h += `<label style="display:block;margin-top:10px"><span style="display:flex;justify-content:space-between"><span>${tierImg(t, 20)} → ${tierImg(nx, 20)} Upgrade ${esc(tierName(t))} houses</span><b>${popWhat.up[t] || 0}</b></span>
+            <input type="range" style="width:100%" min="0" max="${have[t]}" value="${popWhat.up[t] || 0}" data-pw="up:${t}"></label>`;
+        h += `<label style="display:block;margin-top:10px"><span style="display:flex;justify-content:space-between"><span>${tierImg(t, 20)} New ${esc(tierName(t))} houses</span><b>+${popWhat.add[t] || 0}</b></span>
+            <input type="range" style="width:100%" min="0" max="300" value="${popWhat.add[t] || 0}" data-pw="add:${t}"></label>`;
+    }
+    const any = Object.values(delta).some(v => Math.abs(v) > 0.5);
+    if (!any) return h + `<p class="dim" style="margin-top:14px">Move a slider to see the workforce, goods and buildings it needs.</p>`;
+    // goods and the buildings they need
+    const goods = [...AnnoPopulation.goodsFor(delta, params)].filter(([g, v]) => Math.abs(v) >= 0.05 && !SKIP.has(g) && !/mail/i.test(pname(g))).sort((a, b) => b[1] - a[1]);
+    const P = new Map(prod.map(p => [p.good, p]));
+    const builds = [], extraWf = {};
+    const NEED = new Map(); for (const k of ["factories", "powerPlants"]) for (const b of params[k]) NEED.set(b.guid, b.maintenances || []);
+    const WF = new Map(Object.entries(AnnoPopulation.WF_OF).map(([t, w]) => [w, +t]));
+    for (const [g, v] of goods) {
+        if (v <= 0) continue;
+        const p = P.get(g), spare = p ? Math.max(0, p.balance) : 0;
+        if (v <= spare) continue;
+        const w = p && p.where && p.where[0]; if (!w) { builds.push({ good: g, n: null, name: "not made yet", where: "" }); continue; }
+        const n = Math.ceil((v - spare) / w.perBuilding);
+        builds.push({ good: g, n, name: w.factory.name, where: w.island, icon: params.icons[w.factory.iconPath] });
+        // their workforce counts here only if they go on this island or its transfer group
+        if (unit.some(m => m.aid === w.aid)) for (const m of NEED.get(w.factory.guid) || []) if (WF.has(m.Product)) extraWf[WF.get(m.Product)] = (extraWf[WF.get(m.Product)] || 0) + n * m.Amount;
+    }
+    const sum = (o, t) => unit.reduce((s, m) => s + (o(m)[t] || 0), 0);
+    h += `<h3>Workforce after</h3><div style="display:grid;grid-template-columns:auto 1fr auto;gap:5px 10px;align-items:center">` +
+        TIER_ORDER.filter(t => delta[t] || extraWf[t]).map(t => {
+            const b0 = sum(m => m.avail, t) - sum(m => m.needed, t), b1 = b0 + (delta[t] || 0) - (extraWf[t] || 0);
+            const f = v => `<span class="${v < 0 ? "neg" : v > 0 ? "" : "dim"}" style="${v > 0 ? "color:var(--amber)" : ""}">${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(Math.round(v)).toLocaleString("en-GB")}</span>`;
+            return `${tierImg(t, 20)}<span>${esc(tierName(t))}</span><span>${f(b0)} → <b>${f(b1)}</b></span>`;
+        }).join("") + `</div>`;
+    h += `<h3>Goods this needs</h3>` + goods.slice(0, 10).map(([g, v]) => `<div class="gp-row"><span>${gicon(g)}${esc(pname(g))}</span><span class="${v > 0 ? "neg" : "pos"}">${v > 0 ? "+" : "−"}${Math.abs(v).toFixed(1)} t/min</span></div>`).join("");
+    if (builds.length) h += `<h3>Buildings to add</h3><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">` + builds.slice(0, 9).map(b =>
+        `<div style="background:var(--panel2);border-radius:8px;padding:8px;text-align:center">${b.icon ? `<img src="${b.icon}" alt="" style="width:34px;height:34px">` : gicon(b.good)}<div style="font-weight:700">${b.n == null ? "?" : "+" + b.n}</div><div class="dim" style="font-size:11px">${esc(b.name)}<br>${esc(b.where)}</div></div>`).join("") + `</div>
+        <p class="dim" style="font-size:12px">Only goods the empire doesn't already have spare. The buildings go to each good's main site; the workforce of those on this island or its transfer group is in "Workforce after".</p>`;
+    else h += `<p class="ok">The empire already has enough spare of every good this needs.</p>`;
+    const label = `${x.island.name}: ` + Object.entries(delta).filter(([, v]) => Math.abs(v) > 0.5).map(([t, v]) => `${v > 0 ? "+" : "−"}${Math.abs(Math.round(v)).toLocaleString("en-GB")} ${tierName(t)}`).join(", ");
+    popPending = { aid: x.aid, label, goods: Object.fromEntries(goods.map(([g, v]) => [g, v])), steps: builds.filter(b => b.n).map(b => `${b.n} × ${b.name} on ${b.where} (${pname(b.good)})`) };
+    h += `<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="primary" onclick="popSetTarget(popPending)">🎯 Use as planning target</button>
+        <button onclick="popAddSteps()">Add steps to to-do</button><button onclick="popWhat={aid:popWhat.aid,add:{},up:{}};render()">Reset</button></div>
+        <p class="dim" style="font-size:12px">"Use as planning target" makes By good, Production, Load plan and Ships plan for this population instead of the 1-hour trend.</p>`;
+    return h;
+}
+let popPending = null;
+function popSetTarget(t) {
+    try { if (t) localStorage.setItem("anno-target", JSON.stringify(t)); else localStorage.removeItem("anno-target"); } catch (e) {}
+    replan(); status(t ? `🎯 Planning target set: ${esc(t.label)}` : "Planning target cleared", "ok");
+}
+function popAddSteps() {
+    if (!popPending) return;
+    const l = extraTodos();
+    popPending.steps.forEach((s, k) => { const id = "p:" + popPending.aid + ":" + k; if (!l.some(x => x.id === id)) l.push({ id, kind: "build", text: s }); });
+    try { localStorage.setItem("anno-todo-extra", JSON.stringify(l)); } catch (e) {}
+    status(`${popPending.steps.length} steps added to the to-do list on Overview`, "ok");
+}
+// the planning target adds its goods to that island's use, then every plan is worked out again
+function applyTarget(m) {
+    const t = popTarget();
+    for (const i of m.islands) for (const c of i.goods) { if (c.consumed0 == null) c.consumed0 = c.consumed; c.consumed = c.consumed0; }
+    if (!t) return;
+    const i = m.islands.find(x => x.aid === t.aid); if (!i) return;
+    for (const [g, v] of Object.entries(t.goods)) {
+        let c = i.goods.find(x => x.good === +g);
+        if (!c) { c = { good: +g, stock: 0, change: 0, produced: 0, routeIn: 0, routeOut: 0, tobiasIn: 0, tobiasOut: 0, traderIn: 0, traderOut: 0, consumed: 0, consumed0: 0, byRoute: {}, used: 0, gap: 0, unlogged: 0, check: "" }; i.goods.push(c); }
+        c.consumed = Math.max(0, c.consumed0 + v);
+    }
+}
+function replan() {
+    if (!model) return;
+    applyTarget(model);
+    plan = AnnoPlanner.plan(model); prod = AnnoProduction.check(model, params); shipPlan = AnnoShipChoice.choose(model, plan);
+    hubNet = AnnoHub.network(model, { hubs: hubChoice, skip: params.products.filter(p => /mail/i.test(p.name || "")).map(p => p.guid) });
+    modEval = null; fillPickers(); render();
 }
 
 // keep table headings below the sticky filter bar
