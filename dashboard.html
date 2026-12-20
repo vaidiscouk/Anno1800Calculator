@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Anno 1800 Empire</title>
+    <script src="./js/params.js"></script>
+    <style>
+        :root { --bg: #f4f1ea; --panel: #fff; --ink: #222; --muted: #777; --line: #e2ddd2; --accent: #1d3b53;
+                --bad: #fbe0de; --warn: #fdf0d8; --pos: #2e7d32; --neg: #c62828; }
+        * { box-sizing: border-box; }
+        body { margin: 0; font: 14px/1.4 system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+        header { background: var(--accent); color: #fff; padding: 10px 20px; display: flex; align-items: center; gap: 24px; flex-wrap: wrap; position: sticky; top: 0; z-index: 5; }
+        header h1 { font-size: 18px; margin: 0; }
+        #tabs a { color: #cfe0ee; text-decoration: none; padding: 6px 12px; border-radius: 4px; margin-right: 4px; }
+        #tabs a.on, #tabs a:hover { background: rgba(255, 255, 255, .15); color: #fff; }
+        header .right { margin-left: auto; display: flex; gap: 14px; align-items: center; }
+        header .right a { color: #cfe0ee; }
+        #meta { font-size: 12px; color: #cfe0ee; }
+        .btn { background: #fff; color: var(--accent); padding: 5px 10px; border-radius: 4px; cursor: pointer; font-weight: 600; }
+        #file { display: none; }
+        main { padding: 16px 20px 60px; max-width: 1600px; margin: 0 auto; }
+        h2 small, h3 small { color: var(--muted); font-weight: normal; font-size: 13px; }
+        h3 { margin: 26px 0 8px; }
+        .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+        .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+        .card-t { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+        .card-v { font-size: 28px; font-weight: 700; margin: 2px 0; }
+        .card-s { color: var(--muted); font-size: 12px; }
+        .tiers { display: flex; flex-wrap: wrap; gap: 8px; }
+        .tier { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 3px 12px 3px 6px; display: inline-flex; align-items: center; gap: 4px; }
+        table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); }
+        th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+        th { background: #ece7dc; position: sticky; top: 52px; font-size: 12px; }
+        td.r, th.r { text-align: right; white-space: nowrap; }
+        tr.bad td { background: var(--bad); } tr.warn td { background: var(--warn); }
+        .neg { color: var(--neg); font-weight: 600; } .pos { color: var(--pos); }
+        .muted { color: var(--muted); } .small { font-size: 12px; }
+        .ic { height: 1.4em; vertical-align: middle; margin-right: 4px; }
+        .tag { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; }
+        .tag.bad { background: #d9534f; color: #fff; } .tag.warn { background: #f0ad4e; } .tag.info { background: #d4eef6; }
+        .tag.muted { background: #ddd; } .tag.ok { background: #5cb85c; color: #fff; }
+        #goods-filter { padding: 6px 10px; margin: 0 0 10px; width: 260px; border: 1px solid var(--line); border-radius: 4px; }
+        .maps { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 16px; }
+        .map svg { width: 100%; background: #1d3b53; border-radius: 6px; }
+        .map h3 { margin-top: 0; }
+        .empty { text-align: center; padding: 80px 20px; color: var(--muted); }
+        a { color: #1d5a8a; }
+    </style>
+</head>
+<body>
+<header>
+    <h1>Anno 1800 Empire</h1>
+    <nav id="tabs"></nav>
+    <div class="right">
+        <span id="meta"></span>
+        <label class="btn" for="file">Load empire.json</label><input type="file" id="file" accept=".json,application/json">
+        <a href="calculator.html">Calculator</a>
+    </div>
+</header>
+<main id="main"></main>
+<script src="./logistics/dashboard.js"></script>
+</body>
+</html>
