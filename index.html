@@ -739,7 +739,7 @@ function goodsRows() {
     const cat = $("#f-cat").value ? new Set(((params.productFilter || []).find(c => c.guid === +$("#f-cat").value) || { products: [] }).products) : null;
     const by = new Map();
     for (const i of isl) for (const c of i.goods) {
-        if (SKIP.has(c.good) || (fg && c.good !== +fg) || (cat && !cat.has(c.good))) continue;
+        if (SKIP.has(c.good) || /mail/i.test(pname(c.good)) || (fg && c.good !== +fg) || (cat && !cat.has(c.good))) continue;
         if (q && !pname(c.good).toLowerCase().includes(q) && !i.name.toLowerCase().includes(q)) continue;
         const e = by.get(c.good) || { good: c.good, made: 0, used: 0, routes: 0, tobias: 0, change: 0, stock: 0, unlogged: 0, islands: 0 };
         e.made += c.produced; e.used += c.consumed; e.routes += c.routeIn - c.routeOut; e.tobias += c.tobiasIn - c.tobiasOut;
@@ -765,7 +765,7 @@ function renderOverview() {
     const items = todoItems();
     h += `<div class="grid2"><div class="panel"><h2>📦 Goods balance</h2>
         <p class="note">Selected islands, t/min over the statistics window. Runs out = stock ÷ how fast it is falling. Click a row for details.</p>
-        <table><tr><th>Good</th><th>Made</th><th>Used</th><th>Routes</th><th>Tobias</th><th>Change</th><th>Stock (t)</th><th>Runs out in</th><th>Not in logs</th></tr>` +
+        <table style="width:100%"><tr><th>Good</th><th>Made</th><th>Used</th><th>Routes</th><th>Tobias</th><th>Change</th><th>Stock (t)</th><th>Runs out in</th><th>Not in logs</th></tr>` +
         rows.slice(0, 60).map(e => {
             const ro = e.runsOut === Infinity ? '<span class="dim">–</span>' : e.runsOut < 30 ? `<span class="bad">${Math.round(e.runsOut)} min</span>` :
                        e.runsOut < 120 ? `<span style="color:var(--amber)">${Math.round(e.runsOut)} min</span>` : `${(e.runsOut / 60).toFixed(1)} h`;
