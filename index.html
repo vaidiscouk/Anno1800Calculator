@@ -518,7 +518,8 @@ function renderTobias() {
             <table><tr><th>Good</th><th>Contracts (Docklands: send → get per visit)</th><th>Brings now per visit</th><th>Needed per visit</th><th>Advice</th></tr>`;
         for (const v of rv) {
             const cs = v.contracts.map(c => `${esc(docks.get(c.aid) || c.aid)}: ${c.outAmount} ${esc(pname(c.out))} → ${c.getAmount}`).join("<br>");
-            const adv = { end: "end it: own production covers this", reduce: `reduce to ~${v.perVisitNeeded} t`, raise: `raise to ~${v.perVisitNeeded} t`, keep: "keep", unknown: "?" }[v.verdict];
+            const adv = { end: "end it: own production covers this", reduce: `reduce to ~${v.perVisitNeeded} t`, raise: `raise to ~${v.perVisitNeeded} t`, keep: "keep", unknown: "?",
+                          underdelivers: `delivers only ~${v.delivered} t per visit; check you have enough of the good you pay with (need ~${v.perVisitNeeded})` }[v.verdict];
             h += `<tr class="${v.verdict === "end" ? "warn" : ""}"><td>${esc(pname(v.good))}${v.hard ? ' <span class="dim">(Enbesa/Arctic chain)</span>' : ""}</td>` +
                  `<td style="text-align:left">${cs}</td><td>${v.perVisitNow}</td><td>${v.perVisitNeeded == null ? "?" : v.perVisitNeeded}</td><td style="text-align:left"><b>${adv}</b></td></tr>`;
         }
@@ -905,7 +906,7 @@ function goodPanel(g) {
         <div class="big">${Math.round(t.trade.getPerVisit)} t<div class="sub">per 20 min</div></div></div>`;
     const rv = (AnnoTobias.compare(model, params, prod).review || []).find(v => v.good === g);
     if (rv && rv.verdict !== "keep") h += `<div class="gp-card"><div style="font-size:30px">📜</div><div><b>Tobias contract</b>
-        <div class="sub">now ${rv.perVisitNow} t per visit</div></div><div class="big">${rv.verdict === "end" ? "end it" : rv.verdict + " → " + rv.perVisitNeeded}</div></div>`;
+        <div class="sub">contract ${rv.perVisitNow} t per visit, delivered ~${rv.delivered} t</div></div><div class="big">${rv.verdict === "end" ? "end it" : rv.verdict === "underdelivers" ? `<span style="color:var(--amber)">short</span><div class="sub">check payment good</div>` : rv.verdict + " → " + rv.perVisitNeeded}</div></div>`;
     return h;
 }
 

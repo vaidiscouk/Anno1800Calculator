@@ -131,10 +131,15 @@
             const needVisit = ownGap == null ? null : Math.ceil(ownGap * 20 * 1.1 / 10) * 10;
             const chainInfo = chain(params, g, 1);
             const hard = (chainInfo.regions || []).some(r => HARD_REGIONS.has(r));
-            const verdict = needVisit == null ? "unknown" : needVisit === 0 ? "end" : needVisit < now * 0.8 ? "reduce" : needVisit > now * 1.1 ? "raise" : "keep";
-            out.push({ good: g, contracts: cs, perVisitNow: now, perVisitNeeded: needVisit, verdict, hard });
+            // what Tobias really delivered (logged) can be less than the contract says, e.g. when the
+            // good you pay with ran short; judge against both
+            const delivered = x ? Math.round(x.tobiasIn * 20) : null;
+            const underDelivers = delivered != null && delivered < now * 0.7;
+            let verdict = needVisit == null ? "unknown" : needVisit === 0 ? "end" : needVisit < now * 0.8 ? "reduce" : needVisit > now * 1.1 ? "raise" : "keep";
+            if (verdict === "reduce" && underDelivers && needVisit > delivered) verdict = "underdelivers";
+            out.push({ good: g, contracts: cs, perVisitNow: now, perVisitNeeded: needVisit, delivered, underDelivers, verdict, hard });
         }
-        const o = { end: 0, reduce: 1, raise: 2, keep: 3, unknown: 4 };
+        const o = { end: 0, underdelivers: 1, reduce: 2, raise: 3, keep: 4, unknown: 5 };
         out.sort((a, b) => o[a.verdict] - o[b.verdict]);
         return out;
     }
