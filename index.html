@@ -143,14 +143,14 @@
 
 <script src="./logistics/vendor/fflate.min.js"></script>
 <script src="./js/params.js"></script>
-<script src="./logistics/annosave.js?v=b1"></script>
-<script src="./logistics/model.js?v=b1"></script>
-<script src="./logistics/planner.js?v=b1"></script>
-<script src="./logistics/production.js?v=b1"></script>
-<script src="./logistics/ships.js?v=b1"></script>
-<script src="./logistics/shipchoice.js?v=b1"></script>
-<script src="./logistics/hub.js?v=b1"></script>
-<script src="./logistics/tobias.js?v=b1"></script>
+<script src="./logistics/annosave.js?v=b2"></script>
+<script src="./logistics/model.js?v=b2"></script>
+<script src="./logistics/planner.js?v=b2"></script>
+<script src="./logistics/production.js?v=b2"></script>
+<script src="./logistics/ships.js?v=b2"></script>
+<script src="./logistics/shipchoice.js?v=b2"></script>
+<script src="./logistics/hub.js?v=b2"></script>
+<script src="./logistics/tobias.js?v=b2"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -847,11 +847,11 @@ function gameOrder() {
         return (plain.find(f => f.region === region) || plain[0] || fs.find(f => f.region === region) || fs[0]); };
     const TIERS = ["Farmers", "Workers", "Artisans", "Engineers", "Investors", "Scholars", "Jornaleros", "Obreros", "Artista", "Explorers", "Technicians", "Shepherds", "Elders", "Tourists"];
     const levels = params.populationLevels.slice().sort((a, b) => (TIERS.indexOf(a.name) + 99) % 113 - (TIERS.indexOf(b.name) + 99) % 113);
-    const add = (g, tier, depth, region) => {
+    const add = (g, tier, depth, region, parent) => {
         if (order.has(g) || !prodSet.has(g) || depth > 8) return;
-        order.set(g, { i: order.size, tier, sub: depth > 0 });
+        order.set(g, { i: order.size, tier, sub: depth > 0, depth, parent });
         const f = pick(g, region);
-        if (f) for (const inp of f.inputs || []) add(inp.Product, tier, depth + 1, region);
+        if (f) for (const inp of f.inputs || []) add(inp.Product, tier, depth + 1, region, g);
     };
     for (const l of levels) for (const n of l.needs || []) add(n.guid, (l.locaText && l.locaText.english) || l.name, 0, l.region);
     for (const c of params.productFilter || []) for (const g of c.products) add(g, (c.locaText && c.locaText.english) || c.name, 0, 5000000);
@@ -865,14 +865,19 @@ function renderGoods() {
     const sel = +$("#good").value;
     const hide = $("#hide-small").checked;
     const go = gameOrder(), oi = g => go.has(g) ? go.get(g).i : 1e6;
-    const rows = goodsRows().filter(e => !hide || e.made + e.used + Math.abs(e.change) >= 0.1)
-        .sort((a, b) => oi(a.good) - oi(b.good) || pname(a.good).localeCompare(pname(b.good)));
+    const rows = goodsRows().filter(e => !hide || e.made + e.used + Math.abs(e.change) >= 0.1);
+    // a chain good whose parent need isn't listed gets that parent as a greyed-out row, so it doesn't look misplaced
+    const shown = new Set(rows.map(e => e.good));
+    for (const e of rows.slice()) { let p = go.get(e.good) && go.get(e.good).parent;
+        while (p && !shown.has(p)) { shown.add(p); rows.push({ good: p, ghost: true }); p = go.get(p).parent; } }
+    rows.sort((a, b) => oi(a.good) - oi(b.good) || pname(a.good).localeCompare(pname(b.good)));
     let lastTier = null;
     const tierRow = g => { const t = go.has(g) ? go.get(g).tier : "Other"; if (t === lastTier) return ""; lastTier = t;
         return `<tr><td colspan="7" style="padding-top:12px;color:var(--head);font:600 14px Georgia,serif;border-bottom:1px solid var(--line)">${esc(t)}</td></tr>`; };
-    const sub = g => go.has(g) && go.get(g).sub ? ' style="padding-left:22px;opacity:.85"' : "";
+    const sub = g => go.has(g) && go.get(g).sub ? ` style="padding-left:${8 + 14 * go.get(g).depth}px;opacity:.85"` : "";
+    const ghost = e => `<tr style="opacity:.4" title="None of your islands make or use this; shown because a good it uses is listed"><td${sub(e.good)}>${gicon(e.good)}${esc(pname(e.good))} <span class="dim">· not made or used</span></td><td colspan="6"></td></tr>`;
     let h = `<div class="grid2"><div class="panel"><table style="width:100%"><tr><th>Good</th><th>Made</th><th>Used</th><th>Routes</th><th>Tobias</th><th>Change</th><th>Not in logs</th></tr>` +
-        rows.map(e => tierRow(e.good) + `<tr class="click ${e.good === sel ? "sel" : ""}" onclick="$('#good').value=${e.good};render()"><td${sub(e.good)}>${gicon(e.good)}${esc(pname(e.good))}</td>` +
+        rows.map(e => e.ghost ? tierRow(e.good) + ghost(e) : tierRow(e.good) + `<tr class="click ${e.good === sel ? "sel" : ""}" onclick="$('#good').value=${e.good};render()"><td${sub(e.good)}>${gicon(e.good)}${esc(pname(e.good))}</td>` +
             `<td>${fmt1(e.made)}</td><td>${fmt1(e.used)}</td><td>${sgn1(e.routes)}</td><td>${sgn1(e.tobias)}</td><td>${sgn1(e.change)}</td><td>${sgn1(e.unlogged)}</td></tr>`).join("") +
         `</table></div><div class="panel" style="position:sticky;top:10px">${goodPanel(sel)}</div></div>`;
     // the per-island detail and shipments for the selected good stay below
