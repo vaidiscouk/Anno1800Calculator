@@ -69,6 +69,16 @@
     ul.ship { margin:6px 0; padding-left:20px; }
     svg text { fill: var(--text); }
     #status p { margin:4px 0; }
+    .gp-head { display:flex; align-items:center; gap:12px; background:var(--panel2); border-radius:6px; padding:10px 12px; font:600 24px/1.2 Georgia, serif; color:var(--head); }
+    .gp-head img { width:44px; height:44px; }
+    .gp-row { display:flex; justify-content:space-between; padding:7px 12px; border-bottom:1px solid var(--line); font-size:16px; }
+    .gp-row.bal { font-weight:700; border-radius:6px; border:0; margin-top:4px; }
+    .gp-row.bal.neg { background:rgba(229,103,92,.15); } .gp-row.bal.pos { background:rgba(76,195,138,.15); }
+    .gp-card { display:flex; gap:12px; align-items:center; background:var(--panel2); border-radius:6px; padding:10px 12px; margin:6px 0; }
+    .gp-card img { width:44px; height:44px; }
+    .gp-card .big { font-weight:700; font-size:17px; margin-left:auto; text-align:right; white-space:nowrap; }
+    .gp-card .sub { color:var(--dim); font-size:12px; }
+    tr.sel td { background:var(--panel2); } tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 </style>
 </head>
 <body>
@@ -113,6 +123,7 @@
             <select id="f-region"><option value="">All regions</option></select>
             <select id="f-island"><option value="">All islands</option></select>
             <select id="f-good"><option value="">All goods</option></select>
+            <select id="f-cat"><option value="">All categories</option></select>
             <input type="search" id="f-search" placeholder="🔍 Search good, island, route…">
             <select id="good" title="Good"></select> <select id="island" title="Island"></select> <select id="route" title="Route"></select>
             <label><input type="checkbox" id="hide-small" checked> hide rows under 0.1 t/min</label>
@@ -126,7 +137,7 @@
         + means goods arrived that no log shows, − means goods left that no log shows (or Made/Used is off).
         Rows with a large figure there are highlighted.</p>
     </div>
-    <details id="logbox"><summary>☰ Log</summary><div id="log"></div></details>
+    <details id="logbox"><summary>☰ Log <span id="t-window" class="dim" style="float:right"></span></summary><div id="log"></div></details>
 </div>
 <div id="drawer"><button class="x" onclick="closeDrawer()">✕</button><div id="drawer-body"></div></div>
 
@@ -188,8 +199,9 @@ function render() {
     const show = (sel, on) => $(sel).style.display = on ? "" : "none";
     show("#good", tab === "good" || tab === "hubs"); show("#island", tab === "island"); show("#route", tab === "plan");
     show("#hide-small", false); $("#hide-small").parentElement.style.display = tab === "good" || tab === "island" ? "" : "none";
-    for (const f of ["#f-region", "#f-island", "#f-good", "#f-search"]) show(f, tab === "overview" || tab === "maps");
-    show("#f-island", tab === "overview"); show("#f-good", tab === "overview");
+    for (const f of ["#f-region", "#f-island", "#f-good", "#f-cat", "#f-search"]) show(f, tab === "overview" || tab === "maps" || tab === "good");
+    show("#f-island", tab === "overview" || tab === "good"); show("#f-good", tab === "overview"); show("#f-cat", tab === "overview" || tab === "good");
+    show("#good", tab === "hubs");
     const isl = new Map(model.islands.map(i => [i.aid, i]));
     $("#good-note").style.display = "";
     $("#good-note").classList.toggle("note", true);
@@ -201,7 +213,8 @@ function render() {
     if (tab === "ships") return renderShips();
     if (tab === "hubs") return renderHubs();
     if (tab === "tobias") return renderTobias();
-    if (tab === "good") {
+    if (tab === "good") return renderGoods();
+    if (false) {
         const g = +$("#good").value;
         const rows = [];
         for (const i of model.islands) {
@@ -547,6 +560,7 @@ async function load(file, why) {
         $("#t-save").textContent = file.name;
         $("#t-regions").textContent = new Set(m.islands.filter(i => i.owned).map(i => i.region)).size;
         $("#t-islands").textContent = m.islands.filter(i => i.owned && (i.residents > 0 || i.goods.length)).length;
+        $("#t-window").textContent = `🕑 Statistics window: ${Math.round(m.window.mins)} min · plans sized 1 h ahead`;
         $("#t-time").textContent = new Date(file.lastModified).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
         status("");
         remember(m);
@@ -561,7 +575,7 @@ async function load(file, why) {
 
 document.querySelectorAll("button.tab").forEach(b => b.onclick = () => goTab(b.dataset.tab));
 $("#good").onchange = $("#island").onchange = $("#route").onchange = $("#hide-small").onchange = render;
-for (const f of ["#f-region", "#f-island", "#f-good"]) $(f).onchange = render;
+for (const f of ["#f-region", "#f-island", "#f-good", "#f-cat"]) $(f).onchange = render;
 $("#f-search").oninput = render;
 
 // ---------------- folder access (same as live-test.html) ----------------
@@ -660,7 +674,9 @@ function fillFilters() {
         .map(i => `<option value="${i.aid}">${esc(i.name)}</option>`).join("");
     const goods = new Set(); for (const i of model.islands) if (i.owned) for (const c of i.goods) if (!SKIP.has(c.good)) goods.add(c.good);
     $("#f-good").innerHTML = `<option value="">All goods</option>` + [...goods].sort((a, b) => pname(a).localeCompare(pname(b))).map(g => `<option value="${g}">${esc(pname(g))}</option>`).join("");
-    $("#f-region").value = keep.r; $("#f-island").value = keep.i; $("#f-good").value = keep.g;
+    const keepC = $("#f-cat").value;
+    $("#f-cat").innerHTML = `<option value="">All categories</option>` + (params.productFilter || []).map(c => `<option value="${c.guid}">${esc(c.locaText.english || c.name)}</option>`).join("");
+    $("#f-region").value = keep.r; $("#f-island").value = keep.i; $("#f-good").value = keep.g; $("#f-cat").value = keepC;
 }
 function islandsInFilter() {
     const r = $("#f-region").value, i = $("#f-island").value;
@@ -719,10 +735,11 @@ function todoHtml(items, max) {
 
 // ---- overview ----
 function goodsRows() {
-    const isl = islandsInFilter(), fg = $("#f-good").value, q = ($("#f-search").value || "").toLowerCase();
+    const isl = islandsInFilter(), fg = tab === "overview" ? $("#f-good").value : "", q = ($("#f-search").value || "").toLowerCase();
+    const cat = $("#f-cat").value ? new Set(((params.productFilter || []).find(c => c.guid === +$("#f-cat").value) || { products: [] }).products) : null;
     const by = new Map();
     for (const i of isl) for (const c of i.goods) {
-        if (SKIP.has(c.good) || (fg && c.good !== +fg)) continue;
+        if (SKIP.has(c.good) || (fg && c.good !== +fg) || (cat && !cat.has(c.good))) continue;
         if (q && !pname(c.good).toLowerCase().includes(q) && !i.name.toLowerCase().includes(q)) continue;
         const e = by.get(c.good) || { good: c.good, made: 0, used: 0, routes: 0, tobias: 0, change: 0, stock: 0, unlogged: 0, islands: 0 };
         e.made += c.produced; e.used += c.consumed; e.routes += c.routeIn - c.routeOut; e.tobias += c.tobiasIn - c.tobiasOut;
@@ -753,7 +770,7 @@ function renderOverview() {
             const ro = e.runsOut === Infinity ? '<span class="dim">–</span>' : e.runsOut < 30 ? `<span class="bad">${Math.round(e.runsOut)} min</span>` :
                        e.runsOut < 120 ? `<span style="color:var(--amber)">${Math.round(e.runsOut)} min</span>` : `${(e.runsOut / 60).toFixed(1)} h`;
             const nl = Math.abs(e.unlogged) > Math.max(0.5, 0.1 * (e.made + e.used)) ? `<span style="color:var(--amber)">⚠ ${e.unlogged > 0 ? "+" : ""}${e.unlogged.toFixed(1)}</span>` : '<span class="dim">–</span>';
-            return `<tr class="click ${e.runsOut < 30 ? "warn" : ""}" onclick="openGood(${e.good})"><td>${gicon(e.good)}${esc(pname(e.good))}</td><td>${fmt1(e.made)}</td><td>${fmt1(e.used)}</td>` +
+            return `<tr class="click ${e.runsOut < 30 ? "warn" : ""}" onclick="showGood(${e.good})"><td>${gicon(e.good)}${esc(pname(e.good))}</td><td>${fmt1(e.made)}</td><td>${fmt1(e.used)}</td>` +
                    `<td>${sgn1(e.routes)}</td><td>${sgn1(e.tobias)}</td><td>${sgn1(e.change)}</td><td>${Math.round(e.stock).toLocaleString("en-GB")}</td><td>${ro}</td><td>${nl}</td></tr>`;
         }).join("") + `</table>${rows.length > 60 ? `<p class="dim">${rows.length - 60} more goods; narrow with the filters above.</p>` : ""}</div>
         <div><div class="panel todo"><h2>✅ To do (${items.length})</h2><p class="note">Every action from the other tabs in one list. Tick what you've done;
@@ -813,6 +830,83 @@ function renderMaps() {
     const cross = L.filter(l => l.from.region !== l.to.region).sort((a, b) => b.flow - a.flow);
     if (cross.length) h += `<div class="panel"><h2>Between regions</h2>` + cross.map(l => `${esc(l.from.name)} → ${esc(l.to.name)}: ${l.flow.toFixed(1)} t/min (${l.goods.size} goods)`).join("<br>") + "</div>";
     $("#table").innerHTML = h; $("#ships").innerHTML = "";
+}
+
+
+// ---- By good: list on the left, the selected good on the right ----
+const FICON = g => { const f = params.factories.find(x => x.guid === g); return f && params.icons[f.iconPath]; };
+function showGood(g) { $("#good").value = g; goTab("good"); }
+function renderGoods() {
+    if (!$("#good").value) { const r0 = goodsRows()[0]; if (r0) $("#good").value = r0.good; }
+    const sel = +$("#good").value;
+    const hide = $("#hide-small").checked;
+    const rows = goodsRows().filter(e => !hide || e.made + e.used + Math.abs(e.change) >= 0.1)
+        .sort((a, b) => ($("#f-search").value ? 0 : 0) || pname(a.good).localeCompare(pname(b.good)));
+    let h = `<div class="grid2"><div class="panel"><table style="width:100%"><tr><th>Good</th><th>Made</th><th>Used</th><th>Routes</th><th>Tobias</th><th>Change</th><th>Not in logs</th></tr>` +
+        rows.map(e => `<tr class="click ${e.good === sel ? "sel" : ""}" onclick="$('#good').value=${e.good};render()"><td>${gicon(e.good)}${esc(pname(e.good))}</td>` +
+            `<td>${fmt1(e.made)}</td><td>${fmt1(e.used)}</td><td>${sgn1(e.routes)}</td><td>${sgn1(e.tobias)}</td><td>${sgn1(e.change)}</td><td>${sgn1(e.unlogged)}</td></tr>`).join("") +
+        `</table></div><div class="panel" style="position:sticky;top:10px">${goodPanel(sel)}</div></div>`;
+    // the per-island detail and shipments for the selected good stay below
+    const isl = new Map(model.islands.map(i => [i.aid, i]));
+    const irows = [];
+    for (const i of model.islands) { const c = i.goods.find(x => x.good === sel); if (c && !(hide && small(c) && c.stock < 1)) irows.push({ label: esc(i.name) + (i.owned ? "" : " <span class=dim>(not yours)</span>"), c }); }
+    irows.sort((a, b) => b.c.produced - a.c.produced || b.c.consumed - a.c.consumed);
+    h += `<div class="panel"><h2>${gicon(sel)}${esc(pname(sel))} on each island</h2>` + (irows.length ? table(irows, "Island", true) : "<p>No island has this good in the window.</p>");
+    const rname = new Map(model.routes.map(r => [r.id, r.name + (r.active ? "" : " (deleted route)")]));
+    const fl = model.flows.filter(f => f.good === sel);
+    const fmt = o => Object.entries(o).map(([a, x]) => `${esc(isl.get(+a) ? isl.get(+a).name : "area " + a)} ${x.toFixed(1)}`).join(", ") || "–";
+    if (fl.length) h += `<h3>Shipments (t/min)</h3><ul class="ship">` + fl.map(f => `<li><b>${esc(rname.get(f.route) || "route " + f.route)}</b>: loaded at ${fmt(f.from)} → unloaded at ${fmt(f.to)}</li>`).join("") + "</ul>";
+    $("#table").innerHTML = h + "</div>"; $("#ships").innerHTML = "";
+}
+function goodPanel(g) {
+    const p = prod.find(x => x.good === g);
+    const made = p ? p.made : 0, used = p ? p.used : 0, tob = p ? p.tobiasIn - p.tobiasOut : 0, bal = p ? p.balance : 0;
+    let h = `<div class="gp-head">${ICONS.get(g) ? `<img src="${ICONS.get(g)}" alt="">` : ""}${esc(pname(g))}</div>
+        <div class="gp-row"><span>Made</span><span>${made.toFixed(1)} t/min</span></div>
+        <div class="gp-row"><span>Used <span class="dim">(1 h ahead)</span></span><span>${used.toFixed(1)} t/min</span></div>` +
+        (Math.abs(tob) > 0.05 ? `<div class="gp-row"><span>Tobias</span><span>${tob > 0 ? "+" : ""}${tob.toFixed(1)} t/min</span></div>` : "") +
+        `<div class="gp-row bal ${bal < -0.05 ? "neg" : "pos"}"><span>Balance</span><span class="${bal < -0.05 ? "neg" : "pos"}">${bal > 0 ? "+" : ""}${bal.toFixed(1)} t/min</span></div>`;
+    // bar chart: made and used on each island (top 8)
+    const isl = model.islands.filter(i => i.owned).map(i => ({ i, c: i.goods.find(x => x.good === g) }))
+        .filter(x => x.c && (x.c.produced > 0.05 || x.c.consumed > 0.05)).sort((a, b) => (b.c.produced + b.c.consumed) - (a.c.produced + a.c.consumed)).slice(0, 8);
+    if (isl.length) {
+        const W = 380, H = 190, mx = Math.max(...isl.map(x => Math.max(x.c.produced, x.c.consumed))) || 1, bw = Math.min(26, (W - 50) / isl.length / 2.6);
+        const step = (W - 50) / isl.length, Y = v => H - 40 - v / mx * (H - 60);
+        let svg = `<svg width="${W}" height="${H}">`;
+        for (let k = 0; k <= 4; k++) { const v = mx * k / 4; svg += `<line x1="40" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="34" y="${Y(v) + 4}" text-anchor="end" font-size="10">${v.toFixed(v < 10 ? 1 : 0)}</text>`; }
+        isl.forEach(({ i, c }, k) => {
+            const x = 44 + k * step + step / 2;
+            svg += `<rect x="${x - bw - 1}" y="${Y(c.produced)}" width="${bw}" height="${H - 40 - Y(c.produced)}" fill="#2f5d9a"><title>${esc(i.name)} made ${c.produced.toFixed(1)}</title></rect>` +
+                   `<rect x="${x + 1}" y="${Y(c.consumed)}" width="${bw}" height="${H - 40 - Y(c.consumed)}" fill="#5aa55a"><title>${esc(i.name)} used ${c.consumed.toFixed(1)}</title></rect>` +
+                   `<text x="${x}" y="${H - 26}" text-anchor="middle" font-size="10">${esc(i.name.replace(/^\w\w /, "")).slice(0, 12)}</text>`;
+        });
+        svg += `<rect x="${W - 130}" y="2" width="10" height="10" fill="#2f5d9a"/><text x="${W - 116}" y="11" font-size="11">Made</text>` +
+               `<rect x="${W - 70}" y="2" width="10" height="10" fill="#5aa55a"/><text x="${W - 56}" y="11" font-size="11">Used</text></svg>`;
+        h += `<h3>By island</h3>${svg}`;
+    }
+    // suggestion cards: build, Tobias, or spare
+    h += `<h3>Suggested</h3>`;
+    const a = p && p.advice[0];
+    if (a && a.kind === "add") {
+        const cur = (p.where || []).filter(w => w.factory.guid === a.factory.guid).reduce((t, w) => t + w.n, 0);
+        const where = a.place && a.place.places && a.place.places.length ? a.place.places.map(q => `${esc(q.island)} ${q.n}`).join(", ") : esc(a.island);
+        h += `<div class="gp-card">${FICON(a.factory.guid) ? `<img src="${FICON(a.factory.guid)}" alt="">` : ""}<div><b>${esc(a.factory.name)}</b>
+            <div class="sub">Current: ${cur} · Suggested: ${cur + a.n} · on ${where}</div></div>
+            <div class="big">${cur + a.n} <span class="pos">(+${a.n})</span><div class="sub">≈ +${(a.n * a.perBuilding).toFixed(1)} t/min</div></div></div>`;
+    } else if (a && a.kind === "spare") {
+        h += `<div class="gp-card">${FICON(a.factory.guid) ? `<img src="${FICON(a.factory.guid)}" alt="">` : ""}<div><b>${esc(a.factory.name)}</b>
+            <div class="sub">${a.n > 0 ? `about ${a.n} more than needed` : "slightly more than needed"}</div></div><div class="big pos">OK</div></div>`;
+    } else if (a && a.kind === "none") {
+        h += `<div class="gp-card"><div><b>Not made anywhere</b><div class="sub">${a.options.map(f => esc(f.name)).join(" or ") || "?"}</div></div></div>`;
+    } else h += `<div class="gp-card"><div><b>Balanced</b><div class="sub">made and used match</div></div><div class="big pos">OK</div></div>`;
+    const t = AnnoTobias.compare(model, params, prod).find(x => x.good === g);
+    if (t && t.trade) h += `<div class="gp-card"><div style="font-size:30px">⚓</div><div><b>${t.suggest === "tobias" ? "Tobias, keep" : "Tobias bridge"}</b>
+        <div class="sub">send ${Math.ceil(t.trade.perVisit)} t ${esc(pname(t.trade.send))} from ${esc(t.trade.from.name)} per visit</div></div>
+        <div class="big">${Math.round(t.trade.getPerVisit)} t<div class="sub">per 20 min</div></div></div>`;
+    const rv = (AnnoTobias.compare(model, params, prod).review || []).find(v => v.good === g);
+    if (rv && rv.verdict !== "keep") h += `<div class="gp-card"><div style="font-size:30px">📜</div><div><b>Tobias contract</b>
+        <div class="sub">now ${rv.perVisitNow} t per visit</div></div><div class="big">${rv.verdict === "end" ? "end it" : rv.verdict + " → " + rv.perVisitNeeded}</div></div>`;
+    return h;
 }
 
 window.__net = { get model() { return model; }, load };
