@@ -69,6 +69,7 @@
     .warn td, tr.warn { background:var(--warnbg); }
     .ok { color:var(--green); font-weight:600; } .bad { color:var(--red); font-weight:600; }
     .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:9px; border:1px solid; margin-right:6px; }
+    .tag.item { color:#e0a63c; }
     .tag.build { color:#6fb3ff; } .tag.ship { color:var(--accent); } .tag.tobias { color:#c49bff; } .tag.stock { color:var(--amber); } .tag.gather { color:var(--dim); }
     .todo li { list-style:none; margin:0 0 6px; display:flex; gap:8px; align-items:flex-start; }
     .todo ul { padding:0; margin:0; } .todo li.done span.t { text-decoration:line-through; color:var(--dim); }
@@ -119,6 +120,11 @@
     .cmp-row img { width:26px; height:26px; object-fit:contain; } .cmp-row .w { flex:1; min-width:0; } .cmp-row .w div { color:var(--dim); font-size:12px; }
     .cmp-next { background:rgba(229,103,92,.13); border-radius:8px; padding:10px 12px; cursor:pointer; }
     .cmp-next div { color:var(--dim); font-size:12px; margin-top:3px; }
+    .it-ic { display:inline-flex; align-items:center; justify-content:center; border-radius:7px; border:2px solid var(--rc); background:radial-gradient(circle, rgba(255,255,255,.06), rgba(0,0,0,.25)); flex:none; }
+    .mod-row { display:flex; gap:10px; align-items:center; padding:7px 8px; border-radius:6px; cursor:pointer; border-bottom:1px solid var(--line); }
+    .mod-row:hover { background:var(--panel2); } .mod-row.sel { background:var(--panel2); box-shadow:inset 3px 0 0 var(--accent); }
+    .mod-row.faded { opacity:.5; } .mod-row .w { flex:1; min-width:0; } .mod-row .w > div { font-size:12px; margin-top:2px; }
+    .mod-row .rar { font-size:11px; font-weight:600; margin-left:4px; }
     /* sticky filter bar and table headings (kept last so they win over the rules above) */
     #filters { position:sticky; top:0; z-index:4; background:var(--bg); }
     th { top:var(--fh, 0px); z-index:2; }
@@ -136,6 +142,7 @@
         <button class="tab" data-tab="island" title="By island"><i>🏝</i><span>By island</span></button>
         <button class="tab" data-tab="matrix" title="Supply matrix"><i>▦</i><span>Supply matrix</span></button>
         <button class="tab" data-tab="prod" title="Production"><i>🏭</i><span>Production</span></button>
+        <button class="tab" data-tab="mods" title="Modifiers"><i>✨</i><span>Modifiers</span></button>
         <div class="grp">Logistics</div>
         <button class="tab" data-tab="plan" title="Load plan"><i>📋</i><span>Load plan</span></button>
         <button class="tab" data-tab="ships" title="Ships"><i>🚢</i><span>Ships</span></button>
@@ -235,6 +242,7 @@
 <script src="./logistics/hub.js?v=b5"></script>
 <script src="./logistics/tobias.js?v=b5"></script>
 <script src="./logistics/compare.js?v=b6"></script>
+<script src="./logistics/modifiers.js?v=b7"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -274,7 +282,7 @@ function table(rows, firstHead, totals) {
 }
 
 const TITLES = { overview: "Empire overview", good: "By good", island: "By island", matrix: "Supply matrix", plan: "Load plan", prod: "Production",
-                 ships: "Ships", hubs: "Hubs", maps: "Maps", tobias: "Captain Tobias", compare: "Save comparison" };
+                 ships: "Ships", hubs: "Hubs", maps: "Maps", tobias: "Captain Tobias", compare: "Save comparison", mods: "Modifiers" };
 function render() {
     if (!model) return;
     closeDrawer();
@@ -284,6 +292,7 @@ function render() {
     show("#good", tab === "good" || tab === "hubs"); show("#island", tab === "island"); show("#route", tab === "plan");
     show("#hide-small", false); $("#hide-small").parentElement.style.display = tab === "good" || tab === "island" ? "" : "none";
     for (const f of ["#f-region", "#f-island", "#f-good", "#f-cat", "#f-search"]) show(f, tab === "overview" || tab === "maps" || tab === "good" || tab === "matrix");
+    show("#f-search", ["overview", "maps", "good", "matrix", "mods"].includes(tab));
     show("#f-island", tab === "overview" || tab === "good"); show("#f-good", tab === "overview"); show("#f-cat", tab === "overview" || tab === "good" || tab === "matrix");
     show("#good", tab === "hubs");
     const isl = new Map(model.islands.map(i => [i.aid, i]));
@@ -299,6 +308,7 @@ function render() {
     if (tab === "hubs") return renderHubs();
     if (tab === "tobias") return renderTobias();
     if (tab === "compare") return renderCompare();
+    if (tab === "mods") return renderMods();
     if (tab === "good") return renderGoods();
     if (false) {
         const g = +$("#good").value;
@@ -847,6 +857,7 @@ function todoItems() {
     for (const r of shipPlan.filter(r => r.short && r.best)) out.push({ id: "s:" + r.route.id, kind: "ship", text: `${r.route.name}: ${r.best.n} × ${r.best.name} (carries ${r.current.capacity.toFixed(0)} of ${r.needT.toFixed(0)} t/min)` });
     for (const v of (AnnoTobias.compare(model, params, prod).review || []).filter(v => ["end", "raise"].includes(v.verdict)))
         out.push({ id: "t:" + v.good + ":" + v.verdict, kind: "tobias", good: v.good, text: v.verdict === "end" ? `End ${pname(v.good)} contract (own production covers it)` : `Raise ${pname(v.good)} to ~${v.perVisitNeeded} t per visit` });
+    for (const x of extraTodos()) out.push(x);
     for (const r of (plan.reserves || []).filter(r => !/mail/i.test(pname(r.good)) && r.now < r.suggest * 0.5))
         out.push({ id: "m:" + r.aid + ":" + r.good, kind: "stock", good: r.good, text: `${r.island} ${pname(r.good)}: minimum stock ${r.now} → ${r.suggest}` });
     return out;
@@ -1320,6 +1331,125 @@ const sgnT = x => `${x > 0.05 ? "+" : x < -0.05 ? "−" : ""}${Math.abs(x).toFix
 function cmpWire() {
     const s = $("#cmp-sel"); if (s) s.onchange = e => { cmpWith = e.target.value; render(); };
     const f = $("#cmp-file"); if (f) f.onchange = e => { const x = e.target.files[0]; if (x) cmpReadSave(x); e.target.value = ""; };
+}
+
+// ---------------- modifiers: every item and what it would do for this empire ----------------
+let ITEMS = null, modEval = null, modSel = null, modSock = "", modRar = "", modFits = true, modGoods = true;
+const SOCKET = { GuildHouse: "Trade union", TownHall: "Town hall", HarborOffice: "Harbourmaster", Ship: "Any ship", SailShip: "Sail ships", SteamShip: "Steam ships", AirShip: "Airships" };
+const SOCK_GROUP = a => ["Ship", "SailShip", "SteamShip", "AirShip"].includes(a) ? "ships" : a;
+const RARITY = { Legendary: "#e08a2c", Epic: "#a66bd6", Rare: "#4b8fd9", Uncommon: "#4cae5a", Common: "#9aa7b0" };
+const RAR_ORDER = ["Legendary", "Epic", "Rare", "Uncommon", "Common"];
+async function loadItems() {
+    if (ITEMS) return ITEMS;
+    ITEMS = await (await fetch("./logistics/data/items.json?v=1")).json();
+    return ITEMS;
+}
+function modEvaluate() {
+    if (!ITEMS || !model) return null;
+    if (!modEval || modEval.model !== model) modEval = { model, list: AnnoModifiers.evaluate(model, { params, prod, shipPlan, items: ITEMS, ships: AnnoShips.SHIPS }) };
+    return modEval.list;
+}
+const itemImg = (it, px = 38) => `<span class="it-ic" style="--rc:${RARITY[it.rarity] || RARITY.Common};width:${px + 6}px;height:${px + 6}px">${it.icon ? `<img src="./logistics/img/items/${esc(it.icon)}" alt="" style="width:${px}px;height:${px}px">` : ""}</span>`;
+function itemEffects(it) {
+    const out = [], pc = x => `${x > 0 ? "+" : "−"}${Math.abs(x)} %`;
+    if (it.productivity) out.push(`${pc(it.productivity)} productivity`);
+    for (const e of it.extra || []) out.push(`extra ${pname(e.product).startsWith("#") ? "goods" : pname(e.product)}: ${e.amount} every ${e.per === 1 ? "cycle" : e.per + " cycles"}`);
+    if (it.newInput) out.push("swaps an input");
+    if (it.workforce) out.push(`${pc(it.workforce)} workforce needed`);
+    if ((it.providedNeeds || []).length) out.push(`provides ${it.providedNeeds.map(pname).join(", ")}`);
+    if (it.speed) out.push(`${pc(it.speed)} speed`);
+    if (it.cargoSlowdown) out.push(`${pc(it.cargoSlowdown)} slowdown when loaded`);
+    if (it.loading) out.push(`${pc(it.loading)} loading speed`);
+    if (it.upkeep) out.push(`${pc(it.upkeep)} upkeep`);
+    return out;
+}
+function modHeadline(r) {
+    const b = r.best; if (!b) return '<span class="dim">no effect on your buildings or routes</span>';
+    if (r.kind === "ship") return `<b class="pos">${b.cap.toFixed(1)} → ${b.after.toFixed(1)} t/min</b> on ${esc(b.route.name)}`;
+    const g = b.goods.find(x => x.gain > 0);
+    if (!g) return b.workers ? `<b class="pos">${b.workers.toLocaleString("en-GB")} workers</b> saved on ${esc(b.island.name)}` : '<span class="dim">no gain in goods</span>';
+    return `<b class="pos">${g.used ? "−" : "+"}${g.gain.toFixed(1)} t/min ${esc(pname(g.good))}</b> ${g.used ? "used" : ""} on ${esc(b.island.name)}`;
+}
+function renderMods() {
+    $("#ships").innerHTML = "";
+    if (!ITEMS) { $("#table").innerHTML = `<p class="dim">Loading the item list…</p>`; loadItems().then(render).catch(e => { $("#table").innerHTML = `<p class="bad">Could not load the items: ${esc(e.message)}</p>`; }); return; }
+    const all = modEvaluate(), q = ($("#f-search").value || "").toLowerCase();
+    const list = all.filter(r => (!modSock || SOCK_GROUP(r.item.alloc) === modSock) && (!modRar || r.item.rarity === modRar) && (!modFits || r.best) &&
+        (!modGoods || r.kind === "ship" ? true : (r.item.productivity || r.item.extra || r.item.newInput || r.item.workforce || r.item.providedNeeds)) &&
+        (!modGoods || r.kind !== "ship" || r.item.speed || r.item.loading || r.item.cargoSlowdown) &&
+        (!q || r.item.name.toLowerCase().includes(q) || (r.best && r.best.goods && r.best.goods.some(g => pname(g.good).toLowerCase().includes(q)))));
+    if (!modSel || !list.some(r => r.item.guid === modSel)) modSel = list[0] ? list[0].item.guid : null;
+    const chip = (v, t) => `<button class="chip ${modSock === v ? "on" : ""}" onclick="modSock='${v}';render()">${t}</button>`;
+    let h = `<div class="chips">${chip("", "All")}${chip("GuildHouse", "Trade union")}${chip("TownHall", "Town hall")}${chip("HarborOffice", "Harbourmaster")}${chip("ships", "Ships")}
+        <select id="mod-rar"><option value="">All rarities</option>${RAR_ORDER.map(r => `<option ${modRar === r ? "selected" : ""}>${r}</option>`).join("")}</select>
+        <label><input type="checkbox" id="mod-fits" ${modFits ? "checked" : ""}> Fits buildings or ships I have</label>
+        <label><input type="checkbox" id="mod-goods" ${modGoods ? "checked" : ""}> Only items that change goods or ships</label>
+        <span class="dim" style="margin-left:auto">${list.length} of ${all.length} items · biggest gain for your empire first</span></div>
+        <p class="note">Item data from the game files (via the community AssetViewer). Gains use your save: the buildings and their productivity on each island,
+        what the island makes and uses, and each route's measured capacity. A trade union or town hall only reaches buildings in its range, so the island figures are "up to".
+        Ship figures are estimates (about 15 % of a round trip at piers until timed in-game).</p>`;
+    h += `<div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(360px,1fr)"><div class="panel" style="padding:8px">` +
+        list.slice(0, 120).map(r => {
+            const it = r.item;
+            return `<div class="mod-row ${modSel === it.guid ? "sel" : ""} ${r.best ? "" : "faded"}" onclick="modSel=${it.guid};render()">${itemImg(it)}
+                <div class="w"><b>${esc(it.name)}</b> <span class="rar" style="color:${RARITY[it.rarity]}">${esc(it.rarity)}</span>
+                <div class="dim">${esc(SOCKET[it.alloc] || it.alloc)} · ${esc(itemEffects(it).slice(0, 3).join(", "))}</div>
+                <div>${modHeadline(r)} ${r.tags.map(t => `<span class="tag ${/Fixes|keep up/.test(t) ? "ship" : "stock"}">${esc(t)}</span>`).join("")}</div></div></div>`;
+        }).join("") + (list.length > 120 ? `<p class="dim">${list.length - 120} more; narrow with the filters or search.</p>` : "") + (list.length ? "" : `<p class="dim">No items with these filters.</p>`) +
+        `</div><div class="panel" style="position:sticky;top:calc(var(--fh,0px) + 10px)">${modPanel(all.find(r => r.item.guid === modSel))}</div></div>`;
+    $("#table").innerHTML = h;
+    $("#mod-rar").onchange = e => { modRar = e.target.value; render(); };
+    $("#mod-fits").onchange = e => { modFits = e.target.checked; render(); };
+    $("#mod-goods").onchange = e => { modGoods = e.target.checked; render(); };
+}
+function modPanel(r) {
+    if (!r) return `<h2>Pick an item</h2>`;
+    const it = r.item;
+    let h = `<div class="gp-head">${itemImg(it, 44)}<div><div>${esc(it.name)}</div><div style="font:13px system-ui;color:${RARITY[it.rarity]}">${esc(it.rarity)} · <span class="dim">${esc(SOCKET[it.alloc] || it.alloc)}</span></div></div></div>
+        <p>${esc(itemEffects(it).join(" · ") || "no effect on goods")}${(it.other || []).length ? `<br><span class="dim">${esc(it.other.join(" · "))}</span>` : ""}</p>`;
+    if (!r.best) return h + `<p class="dim">None of your buildings${it.alloc in { Ship: 1, SailShip: 1, SteamShip: 1, AirShip: 1 } ? " or routes" : ""} would change with it.</p>`;
+    if (r.kind === "ship") {
+        h += `<h3>Which ships to fit it on</h3><p class="dim" style="margin-top:0">One item per ship; a route with 2 ships needs 2.</p>`;
+        for (const p of r.places.slice(0, 6))
+            h += `<div class="gp-card"><div style="flex:1"><b>${esc(p.route.name)}</b> ${p.fixes ? '<span class="tag ship">keeps up</span>' : p.short ? '<span class="tag stock">full route</span>' : ""}
+                <div class="sub">${p.n}× ${esc([...new Set(p.ships)].join(", "))} · round trip ${p.rt.toFixed(1)} → ${p.rtAfter.toFixed(1)} min · needs ${p.need.toFixed(1)} t/min</div></div>
+                <div class="big"><span class="dim">${p.cap.toFixed(1)} →</span> <span class="pos">${p.after.toFixed(1)}</span></div></div>`;
+        const b = r.best;
+        h += `<p><button onclick="modTodo(${it.guid})">Add to to-do</button></p>`;
+        modTodoText[it.guid] = `Fit ${it.name} on ${b.route.name} (${b.cap.toFixed(1)} → ${b.after.toFixed(1)} of ${b.need.toFixed(1)} t/min)`;
+        return h;
+    }
+    const b = r.best;
+    h += `<h3>Where to put it</h3>` + r.places.slice(0, 5).map((p, k) => {
+        const g = p.goods.find(x => x.gain > 0);
+        return `<div class="gp-row ${k === 0 ? "bal pos" : ""}"><span>${k === 0 ? "★ " : ""}${esc(p.island.name)} <span class="dim">(${it.alloc === "TownHall" ? Math.round(p.island.residents).toLocaleString("en-GB") + " residents" : p.n + " building" + (p.n === 1 ? "" : "s")})</span></span><span>${g ? `${g.used ? "−" : "+"}${g.gain.toFixed(1)} ${esc(pname(g.good))}` : p.workers ? p.workers + " workers" : ""}</span></div>`;
+    }).join("");
+    h += `<h3>On ${esc(b.island.name)}</h3>`;
+    for (const g of b.goods.slice(0, 5)) {
+        const c = b.island.goods.find(x => x.good === g.good) || { produced: 0, consumed: 0 };
+        const now = g.used ? c.consumed : c.produced, after = g.used ? c.consumed - g.gain : c.produced + g.gain;
+        const mx = Math.max(now, after, c.consumed, c.produced, 0.1);
+        const bar = (v, col) => `<span style="display:inline-block;height:8px;border-radius:3px;background:${col};width:${Math.round(150 * Math.max(0, v) / mx)}px"></span>`;
+        h += `<div class="gp-card">${gicon(g.good)}<div style="flex:1"><b>${esc(pname(g.good))}</b> <span class="dim">${g.used ? "used" : "made"} here</span>
+            <div class="sub">now ${bar(now, "var(--dim)")} ${now.toFixed(1)}</div><div class="sub">with item ${bar(after, g.gain > 0 ? "var(--accent)" : "var(--red)")} ${after.toFixed(1)}</div>
+            <div class="sub">empire balance ${sgnT(g.balance)} → <b class="${g.balance + g.gain >= 0 ? "pos" : "neg"}">${sgnT(g.balance + g.gain)}</b> t/min${g.short > 0 ? (g.gain >= g.short ? " · fixes the shortage" : " · still short") : ""}</div></div></div>`;
+    }
+    const saves = b.goods.filter(x => x.saves && x.saves.n > 0);
+    if (saves.length || b.workers) h += `<h3>Instead of building</h3>` + saves.map(x => `<div class="gp-row"><span>${esc(x.saves.factory.name)}</span><span><b>${x.saves.n}</b> fewer to build</span></div>`).join("") +
+        (b.workers ? `<div class="gp-row"><span>Workers</span><span class="${b.workers > 0 ? "pos" : "neg"}">${b.workers > 0 ? b.workers.toLocaleString("en-GB") + " saved" : (-b.workers).toLocaleString("en-GB") + " more needed"}</span></div>` : "");
+    const g0 = b.goods.find(x => x.gain > 0);
+    modTodoText[it.guid] = `Socket ${it.name} in the ${SOCKET[it.alloc] ? SOCKET[it.alloc].toLowerCase() : "building"} on ${b.island.name}` + (g0 ? ` (${pname(g0.good)} ${g0.used ? "−" : "+"}${g0.gain.toFixed(1)} t/min${saves[0] ? `; ${saves[0].saves.n} ${plural(saves[0].saves.factory.name, saves[0].saves.n)} fewer to build` : ""})` : "");
+    h += `<p style="margin-top:12px"><button onclick="modTodo(${it.guid})">Add to to-do</button> <span class="dim" style="font-size:12px">${esc(modTodoText[it.guid])}</span></p>`;
+    return h;
+}
+const modTodoText = {};
+const plural = (s, n) => n === 1 ? s : /[^aeiou]y$/.test(s) ? s.slice(0, -1) + "ies" : /s$/.test(s) ? s : s + "s";
+function extraTodos() { try { return JSON.parse(localStorage.getItem("anno-todo-extra") || "[]"); } catch (e) { return []; } }
+function modTodo(guid) {
+    const l = extraTodos().filter(x => x.id !== "i:" + guid);
+    l.push({ id: "i:" + guid, kind: "item", text: modTodoText[guid] || "" });
+    try { localStorage.setItem("anno-todo-extra", JSON.stringify(l)); } catch (e) {}
+    status(`Added to the to-do list on Overview: ${esc(modTodoText[guid] || "")}`, "ok");
 }
 
 // keep table headings below the sticky filter bar

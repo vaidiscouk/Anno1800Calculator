@@ -28,6 +28,15 @@ IndexedDB (`anno-snaps`, newest 200). The tab compares the current save with the
 that can't keep up, ship upkeep, goods that got better or worse with the reason, and the buildings,
 routes, ships and Tobias contracts that changed.
 
+## Modifiers (index.html → Economy → Modifiers)
+
+`data/items.json` and `img/items/` come from `tools/build_items.py`, which reads the community
+AssetViewer data (github.com/anno-mods/AssetViewer): 875 trade union, town hall, harbourmaster and
+ship items with rarity, effects and the buildings they affect. `modifiers.js` works out each item's
+gain on every island (productivity, extra goods, input swaps, workforce, needs it provides) and on
+every route (speed, loading, slowdown when loaded), from the save's buildings and measured figures.
+Not yet: which items you own and where they are socketed.
+
 ## Planned
 
 - Ships tab: fleet, routes, round trips, capacity against the flow each route has to carry.
