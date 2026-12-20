@@ -427,7 +427,8 @@ function fleetCards() {
     const SH = AnnoShips.SHIPS, count = {};
     for (const s of model.ships || []) { const t = SH[s.guid]; if (t) count[t.name] = (count[t.name] || 0) + 1; }
     const seen = new Set();
-    return `<div class="fleet">` + Object.values(SH).filter(s => !seen.has(s.name) && seen.add(s.name)).map(s => {
+    const list = Object.values(SH).filter(s => !seen.has(s.name) && seen.add(s.name)).sort((a, b) => (a.air - b.air) || (a.slots * a.t - b.slots * b.t) || (a.upkeep - b.upkeep));
+    return `<div class="fleet">` + list.map(s => {
         const n = count[s.name] || 0;
         return `<div class="fleet-card ${n ? "" : "none"}"><img src="${SHIP_IMG(s)}" alt="">
             <div class="fc-name">${esc(s.name)}${s.air ? ' <span class="dim">· airship</span>' : ""}</div>
